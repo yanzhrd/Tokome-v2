@@ -177,3 +177,30 @@ Jika GitHub dipakai untuk menyimpan kode, buat repository **Private** bila memun
 - Kategori Game dipisah menjadi Game Ponsel dan Game PC. Steam Wallet IDR dipindah ke kategori Voucher.
 - Kategori Voucher ditambahkan.
 - Semua ikon produk, judul kategori, dan tab kategori memakai logo merek asli yang disimpan lokal di `assets/logos/` (tidak ada inisial, emoji, atau ikon gambar buatan).
+
+## Halaman Informasi & Legal (Versi 2)
+- Ditambahkan 5 halaman terpisah di folder yang sama dengan `index.html`:
+  - `faq.html` — Pertanyaan yang Sering Diajukan.
+  - `kebijakan-refund.html` — Kebijakan Refund & Pengembalian Dana.
+  - `syarat-ketentuan.html` — Syarat & Ketentuan Layanan.
+  - `kebijakan-privasi.html` — Kebijakan Privasi (diperlukan untuk verifikasi Login Google dan iPaymu).
+  - `kontak.html` — Halaman Kontak & Bantuan.
+- Link kelima halaman ada di footer `index.html` (bagian **Informasi & Kebijakan**) dan di footer setiap halaman informasi. Tombol **Contact Us** dan **Cek Status Pesanan** di footer beranda tetap ada.
+- `kontak.html` memiliki tombol **Buka Live Chat CS** (`index.html#cs`, membuka chat CS) dan **Cek Status Pesanan** (`index.html#cek-pesanan`, membuka jendela cek pesanan).
+- Unggah kelima file `.html` ini bersama file lain ke `public_html`.
+
+### Placeholder yang wajib diganti pemilik sebelum verifikasi iPaymu / Google
+Teks placeholder ditandai kuning dengan tanda kurung siku `[...]`. Cari tanda `[Isi` di file berikut lalu ganti dengan data usaha yang sebenarnya:
+- `kontak.html`: `[Isi Email CS, misal: cs@domainanda.com]`, `[Isi Nomor WhatsApp CS]`, `[Isi Kota/Alamat Operasional]`, `[Isi Jam Operasional, misal: 08.00–22.00 WIB]`, `[Isi Nama Usaha/Pemilik]`.
+- `kebijakan-refund.html`: `[Isi Tanggal Berlaku]`, `[Isi Estimasi Penanganan, misal: 1–3 hari kerja]`.
+- `syarat-ketentuan.html`: `[Isi Tanggal Berlaku]`, `[Isi Nama Usaha/Pemilik]`.
+- `kebijakan-privasi.html`: `[Isi Tanggal Berlaku]`, `[Isi Nama Usaha/Pemilik]`, `[Isi kebijakan lama penyimpanan data, jika ada]`.
+
+Setelah mengganti, pastikan tidak ada lagi teks `[Isi` di halaman-halaman tersebut.
+
+## Asisten CS Bertahap (Versi 2)
+- Chat CS di beranda ditingkatkan menjadi asisten penyelesaian bertahap, sepenuhnya di browser (tanpa layanan AI berbayar).
+- Pelanggan bisa memilih tombol lanjutan di bawah balasan terakhir, memakai topik cepat, atau mengetik sendiri. Tombol **Reset Chat** di kepala jendela mengulang percakapan.
+- Kode pesanan `TKM-...` dan kode isi ulang `TOP-...` yang diketik atau ditempel dicek langsung lewat `api/status.php` dan `api/topup_status.php`, lalu dijelaskan langkah berikutnya sesuai status.
+- Topik yang ditangani: pesanan belum masuk, kendala pembayaran atau bayar ganda, refund dan saldo DOMPETME, salah input ID, keluhan keras, cara beli, akun Google, serta produk Segera Hadir.
+- Jika belum selesai, asisten menyusun **Ringkasan Penyelesaian TOKOME** untuk Admin (kode, produk/ID atau metode bayar, kronologi, solusi yang diharapkan) dengan tombol **Salin Ringkasan** dan tautan ke `kontak.html`. Asisten tidak mencantumkan nomor telepon atau email.
