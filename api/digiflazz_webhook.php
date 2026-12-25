@@ -11,7 +11,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
 $s = digiflazz_settings();
 if ($s['webhook_secret'] === '') {
     // Tanpa secret, webhook tidak dapat diverifikasi, jadi ditolak.
-    out(503, ['error' => 'Webhook Digiflazz belum dikonfigurasi.']);
+    out(503, ['error' => 'Layanan pemrosesan belum tersedia.']);
 }
 
 $rawBody = (string) file_get_contents('php://input');

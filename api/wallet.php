@@ -266,7 +266,7 @@ function wallet_refund_public(array $order): array {
     $r = is_array($order['refund'] ?? null) ? $order['refund'] : null;
     if ($r === null) {
         if (!empty($order['ipaymu_refunded'])) {
-            return ['status' => 'ipaymu_refunded', 'label' => 'Dikembalikan oleh iPaymu'];
+            return ['status' => 'ipaymu_refunded', 'label' => 'Dikembalikan ke metode pembayaran asal'];
         }
         return ['status' => 'none', 'label' => '-'];
     }
@@ -276,5 +276,5 @@ function wallet_refund_public(array $order): array {
     if (!empty($r['credited'])) {
         return ['status' => 'credited', 'label' => 'Dikembalikan ke DOMPETME'];
     }
-    return ['status' => 'ipaymu_refunded', 'label' => 'Dikembalikan oleh iPaymu'];
+    return ['status' => 'ipaymu_refunded', 'label' => 'Dikembalikan ke metode pembayaran asal'];
 }

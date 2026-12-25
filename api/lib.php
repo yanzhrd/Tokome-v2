@@ -26,12 +26,12 @@ function safe_substr(string $str, int $maxLen): string {
 $root = dirname(__DIR__, 2); // satu tingkat di atas public_html
 $configFile = $root . '/tokome_config.php';
 if (!is_file($configFile)) {
-    out(500, ['error' => 'Pembayaran belum dikonfigurasi.']);
+    out(500, ['error' => 'Layanan pembayaran sedang tidak tersedia. Silakan coba lagi nanti atau hubungi CS.']);
 }
 
 $cfg = require $configFile;
 if (!is_array($cfg)) {
-    out(500, ['error' => 'Konfigurasi pembayaran tidak valid.']);
+    out(500, ['error' => 'Layanan pembayaran sedang tidak tersedia. Silakan coba lagi nanti atau hubungi CS.']);
 }
 
 /**
@@ -56,7 +56,7 @@ function tokome_payment_configured(): bool {
 
 function tokome_require_payment_config(): void {
     if (!tokome_payment_configured()) {
-        out(500, ['error' => 'Konfigurasi pembayaran tidak valid.']);
+        out(500, ['error' => 'Layanan pembayaran sedang tidak tersedia. Silakan coba lagi nanti atau hubungi CS.']);
     }
 }
 
@@ -82,7 +82,7 @@ function ipaymu_request_signature(string $method, string $va, string $jsonBody, 
 function ipaymu(string $endpointPath, array $body, string $method = 'POST'): array {
     global $cfg;
     if (!function_exists('curl_init')) {
-        out(500, ['error' => 'Ekstensi PHP cURL belum aktif di server.']);
+        out(500, ['error' => 'Layanan pembayaran sedang tidak tersedia. Silakan coba lagi nanti atau hubungi CS.']);
     }
 
     if (!empty($cfg['api_base_url']) && is_string($cfg['api_base_url'])) {

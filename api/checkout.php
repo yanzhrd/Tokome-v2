@@ -70,7 +70,7 @@ if ($payWith === 'dompetme') {
     $debit = wallet_debit_for_order((string) $sessionUserId, $id, $price);
     if ($debit === 'insufficient') {
         out(402, [
-            'error' => 'Saldo DOMPETME tidak cukup untuk pesanan ini. Silakan bayar dengan iPaymu.',
+            'error' => 'Saldo DOMPETME tidak cukup untuk pesanan ini. Silakan bayar melalui layanan pembayaran resmi.',
             'code'  => 'insufficient_balance',
             'balance' => wallet_balance((string) $sessionUserId),
         ]);
@@ -144,7 +144,7 @@ $redirectUrl = is_string($res['Data']['Url'] ?? null) ? $res['Data']['Url'] : ''
 $sessionId = is_string($res['Data']['SessionID'] ?? null) ? $res['Data']['SessionID'] : null;
 
 if ($status !== 200 || $redirectUrl === '') {
-    out(502, ['error' => 'iPaymu menolak transaksi. Periksa konfigurasi VA, API Key, dan koneksi server.']);
+    out(502, ['error' => 'Pembayaran belum dapat diproses oleh layanan pembayaran resmi. Silakan coba lagi beberapa saat lagi atau hubungi CS.']);
 }
 
 $order = [

@@ -82,7 +82,7 @@ if ($status !== 200 || $redirectUrl === '') {
     $topup['create_failed'] = true;
     $topup['updated'] = date('c');
     tokome_store_write_json($file, $topup);
-    out(502, ['error' => 'iPaymu menolak transaksi. Periksa konfigurasi VA, API Key, dan koneksi server.']);
+    out(502, ['error' => 'Isi ulang belum dapat diproses oleh layanan pembayaran resmi. Silakan coba lagi beberapa saat lagi atau hubungi CS.']);
 }
 
 if ($sessionId !== null) {
