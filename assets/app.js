@@ -605,7 +605,7 @@
         const payMethod = selectedPayMethod();
         state.isSubmitting = true;
         btn.disabled = true;
-        label.innerHTML = '<span class="tokome-spinner" aria-hidden="true"></span><span>' + (payMethod === 'dompetme' ? 'Memproses pembayaran DOMPETME...' : 'Menghubungkan ke iPaymu...') + '</span>';
+        label.innerHTML = '<span class="tokome-spinner" aria-hidden="true"></span><span>' + (payMethod === 'dompetme' ? 'Memproses pembayaran DOMPETME...' : 'Menghubungkan ke layanan pembayaran...') + '</span>';
 
         try {
             const headers = { 'Content-Type': 'application/json' };
@@ -697,7 +697,7 @@
             },
             pending: {
                 title: 'Menunggu Pembayaran',
-                desc: 'Selesaikan pembayaran di iPaymu agar pesanan segera diproses.',
+                desc: 'Selesaikan pembayaran di halaman pembayaran resmi agar pesanan segera diproses.',
                 wrap: 'bg-amber-500/10 border-amber-500/30',
                 badge: 'bg-amber-500/20 text-amber-300 border-amber-500/30',
                 icon: '⏳'
@@ -837,7 +837,7 @@
         }
     }
 
-    // === CS AI (automated assistant) ===
+    // === CS AI (automated assistant, multi-step resolution) ===
     function isAdminOnline() {
         try {
             const hour = parseInt(new Intl.DateTimeFormat('en-US', {
@@ -854,16 +854,128 @@
         }
     }
 
+    function csAdminHoursNote() {
+        return isAdminOnline()
+            ? 'Jam layanan admin saat ini berlangsung (08:00–22:00 WIB), tetapi chat ini dijawab otomatis oleh Asisten AI.'
+            : 'Saat ini di luar jam layanan admin (08:00–22:00 WIB). Chat ini tetap dijawab otomatis oleh Asisten AI 24 jam.';
+    }
+
+    // Hanya halaman informasi internal yang boleh ditautkan dari chat.
+    const CS_PAGES = {
+        'faq.html': 'FAQ',
+        'kebijakan-refund.html': 'Kebijakan Refund',
+        'syarat-ketentuan.html': 'Syarat & Ketentuan',
+        'kebijakan-privasi.html': 'Kebijakan Privasi',
+        'kontak.html': 'Halaman Kontak'
+    };
+    function csLink(page) {
+        if (!Object.prototype.hasOwnProperty.call(CS_PAGES, page)) return '';
+        return '<a class="cs-link" href="' + page + '">' + escapeHTML(CS_PAGES[page]) + '</a>';
+    }
+    const CS_TRACK_BTN = '<button type="button" class="cs-action" data-cs-action="track">🔎 Buka Cek Pesanan</button>';
+
+    const CS_GREETING = 'Halo! Saya <strong>Asisten CS TOKOME</strong> (otomatis, 24 jam). Saya bisa membantu langkah demi langkah sampai kendala Anda selesai, termasuk <strong>mengecek status pesanan langsung di chat</strong>.<br><br>'
+        + 'Kirim <strong>Kode Pesanan</strong> (<code>TKM-...</code>) atau <strong>kode isi ulang DOMPETME</strong> (<code>TOP-...</code>), pilih topik di bawah, atau ceritakan kendala Anda dengan kata-kata sendiri.';
+
+    const CS_HOME_CHIPS = [
+        { label: '🛒 Cara Top Up', choice: 'cara top up' },
+        { label: '📦 Pesanan Belum Masuk', choice: 'pesanan saya belum masuk' },
+        { label: '💳 Kendala Pembayaran', choice: 'kendala pembayaran' },
+        { label: '↩️ Refund & DOMPETME', choice: 'refund dan saldo dompetme' },
+        { label: '✏️ Salah Input ID', choice: 'saya salah masukin user id' },
+        { label: '🤝 Cari Titik Temu dengan Admin', choice: 'cari titik temu dengan admin', tone: 'admin' }
+    ];
+    const CS_DONE_CHIPS = [
+        { label: '✅ Sudah Terbantu', choice: 'sudah terbantu', tone: 'ok' },
+        { label: '🙋 Masih Butuh Bantuan', choice: 'masih butuh bantuan' }
+    ];
+    const CS_TICKET_CHIP = { label: '🤝 Buat Ringkasan ke Admin', choice: 'buat ringkasan ke admin', tone: 'admin' };
+
+    function csFreshState() {
+        return {
+            topic: null,
+            step: 'home',
+            ticketDraft: { orderCode: '', productTarget: '', issueSummary: '', expectedResolution: '' },
+            resolved: false,
+            depth: 0,
+            lastIssue: '',
+            lastLookup: null,
+            lookupNote: '',
+            ticketStatusNote: '',
+            productRequest: '',
+            seq: (cs && cs.seq) ? cs.seq : 0
+        };
+    }
+    let cs = null;
+    cs = csFreshState();
+
+    function csScrollBottom() {
+        const box = document.getElementById('cs-messages');
+        if (box) box.scrollTop = box.scrollHeight;
+    }
+
     function appendChat(sender, html) {
         const box = document.getElementById('cs-messages');
-        if (!box) return;
+        if (!box) return null;
+        box.querySelectorAll('.cs-followups').forEach(el => el.remove());
         const div = document.createElement('div');
         div.className = sender === 'user'
-            ? 'self-end bg-indigo-600 text-white text-xs leading-relaxed px-3.5 py-2 rounded-2xl rounded-tr-sm max-w-[85%]'
-            : 'self-start bg-slate-800 border border-slate-700/80 text-slate-200 text-xs leading-relaxed px-3.5 py-2 rounded-2xl rounded-tl-sm max-w-[90%]';
+            ? 'cs-msg cs-msg-user self-end bg-indigo-600 text-white text-xs leading-relaxed px-3.5 py-2 rounded-2xl rounded-tr-sm max-w-[85%]'
+            : 'cs-msg cs-msg-bot self-start bg-slate-800 border border-slate-700/80 text-slate-200 text-xs leading-relaxed px-3.5 py-2 rounded-2xl rounded-tl-sm max-w-[92%]';
         div.innerHTML = html;
         box.appendChild(div);
-        box.scrollTop = box.scrollHeight;
+        csScrollBottom();
+        return div;
+    }
+
+    function csRenderChips(chips) {
+        const box = document.getElementById('cs-messages');
+        if (!box || !Array.isArray(chips) || !chips.length) return;
+        box.querySelectorAll('.cs-followups').forEach(el => el.remove());
+        const wrap = document.createElement('div');
+        wrap.className = 'cs-followups self-start';
+        wrap.setAttribute('role', 'group');
+        wrap.setAttribute('aria-label', 'Pilihan lanjutan');
+        const title = document.createElement('div');
+        title.className = 'cs-followups-title';
+        title.textContent = 'Pilih jawaban atau ketik sendiri:';
+        wrap.appendChild(title);
+        const row = document.createElement('div');
+        row.className = 'cs-followups-row';
+        chips.slice(0, 8).forEach(c => {
+            if (!c || !c.label) return;
+            const b = document.createElement('button');
+            b.type = 'button';
+            b.className = 'cs-chip' + (c.tone ? ' cs-chip-' + String(c.tone).replace(/[^a-z]/g, '') : '');
+            b.textContent = c.label;
+            b.dataset.csChoice = String(c.choice || c.label);
+            row.appendChild(b);
+        });
+        wrap.appendChild(row);
+        box.appendChild(wrap);
+        csScrollBottom();
+    }
+
+    function csBot(html, chips) {
+        appendChat('bot', html);
+        csRenderChips(chips);
+    }
+
+    function csShowGreeting() {
+        const box = document.getElementById('cs-messages');
+        if (!box) return;
+        box.innerHTML = '';
+        csBot(CS_GREETING, CS_HOME_CHIPS);
+    }
+
+    function csResetChat() {
+        cs.seq++;
+        const seq = cs.seq;
+        cs = csFreshState();
+        cs.seq = seq;
+        csShowGreeting();
+        const inp = document.getElementById('cs-input');
+        if (inp) inp.value = '';
     }
 
     function openCSChat() {
@@ -871,19 +983,12 @@
         if (!win) return;
         win.classList.remove('hidden-chat');
         const box = document.getElementById('cs-messages');
-        if (box) box.scrollTop = box.scrollHeight;
+        if (box && !box.querySelector('.cs-msg')) csShowGreeting();
+        csScrollBottom();
         setTimeout(() => {
             const inp = document.getElementById('cs-input');
             if (inp && window.matchMedia('(min-width: 640px)').matches) inp.focus({ preventScroll: true });
         }, 120);
-    }
-
-    const CS_TRACK_BTN = '<br><button type="button" class="cs-action" data-cs-action="track">🔎 Buka Cek Pesanan</button>';
-
-    function csAdminHoursNote() {
-        return isAdminOnline()
-            ? 'Jam layanan admin saat ini berlangsung (08:00–22:00 WIB), tetapi chat ini dijawab otomatis oleh Asisten AI.'
-            : 'Saat ini di luar jam layanan admin (08:00–22:00 WIB). Chat ini tetap dijawab otomatis oleh Asisten AI 24 jam.';
     }
 
     function csUnavailableList() {
@@ -895,7 +1000,7 @@
     const CS_PRODUCT_ALIASES = {
         mlbb: ['mobile legends', 'mlbb', ' ml '],
         ff: ['free fire', 'freefire', ' epep'],
-        pubgm: ['pubg'],
+        pubgm: ['pubg mobile', 'pubgm'],
         hok: ['honor of kings', ' hok'],
         mcgg: ['magic chess', 'mcgg'],
         hsr: ['honkai', 'star rail'],
@@ -904,6 +1009,15 @@
         roblox: ['roblox', 'robux'],
         valorant: ['valorant'],
         steam: ['steam'],
+        dota2: ['dota'],
+        pointblank: ['point blank', ' pointblank', ' pb '],
+        apex: ['apex'],
+        googleplay: ['google play'],
+        psstore: ['playstation', 'psn', ' ps store'],
+        xboxgamepass: ['xbox'],
+        capcut: ['capcut'],
+        canva: ['canva'],
+        lita: ['lita'],
         telkomsel: ['telkomsel'],
         dana: ['dana'],
         gopay: ['gopay'],
@@ -929,79 +1043,959 @@
 
     function csProductReply(p) {
         if (!p.available) {
-            return '<strong>' + escapeHTML(p.name) + '</strong> saat ini bertanda <strong>Segera Hadir</strong> dan belum bisa dibeli. Silakan pilih produk lain yang bertanda <em>Instan</em>, atau tanyakan lagi nanti.';
+            cs.topic = 'soon';
+            cs.productRequest = p.name;
+            return {
+                html: '<strong>' + escapeHTML(p.name) + '</strong> saat ini bertanda <strong>Segera Hadir</strong>, jadi belum bisa dibeli. Alasannya: produk baru di katalog versi 2 ini belum dibuka karena nominal dan harga jualnya masih disiapkan, supaya harga yang tampil nanti benar. Ini bukan berarti pesanan Anda bermasalah.<br><br>'
+                    + 'Sementara itu, produk bertanda <em>Instan</em> di kategori Game Ponsel, Game PC, Voucher, Aplikasi, Pulsa &amp; Data, dan E-Wallet bisa langsung dibeli. Saya juga bisa mencatat permintaan produk ini untuk Admin.',
+                chips: [
+                    { label: '📝 Catat permintaan produk ini', choice: 'catat permintaan produk ' + p.name },
+                    { label: 'Produk apa saja yang tersedia?', choice: 'produk apa saja yang tersedia' },
+                    ...CS_DONE_CHIPS
+                ]
+            };
         }
         const min = getMinAvailablePrice(p);
         const priceTxt = (typeof min === 'number' && min > 0) ? ' Harga mulai <strong>' + formatRupiah(min) + '</strong>.' : '';
-        return 'Ya, <strong>' + escapeHTML(p.name) + '</strong> tersedia.' + priceTxt + ' Ketuk produknya di katalog (atau banner game di bagian atas), masukkan <strong>' + escapeHTML(p.idLabel || 'ID tujuan') + '</strong>, pilih nominal, lalu klik <strong>Lanjut ke Pembayaran</strong>.<br><button type="button" class="cs-action" data-cs-action="product" data-product-id="' + escapeHTML(p.id) + '">Buka ' + escapeHTML(p.name) + ' →</button>';
+        return {
+            html: 'Ya, <strong>' + escapeHTML(p.name) + '</strong> tersedia.' + priceTxt + ' Ketuk produknya di katalog (atau banner game di bagian atas), masukkan <strong>' + escapeHTML(p.idLabel || 'ID tujuan') + '</strong>, pilih nominal, lalu klik <strong>Lanjut ke Pembayaran</strong>.'
+                + '<div class="cs-actions">' + '<button type="button" class="cs-action" data-cs-action="product" data-product-id="' + escapeHTML(p.id) + '">Buka ' + escapeHTML(p.name) + ' →</button></div>',
+            chips: [
+                { label: 'Cara menemukan ID', choice: 'cara menemukan id ' + p.name },
+                { label: 'Metode pembayaran', choice: 'metode pembayaran' },
+                ...CS_DONE_CHIPS
+            ]
+        };
     }
 
-    function csReplyFor(low) {
-        const has = (...words) => words.some(w => low.includes(w));
-        const codeMatch = low.toUpperCase().match(/TKM-[A-F0-9]{16}/);
+    // ---------- Live status lookup ----------
+    function csExtractCodes(text) {
+        const up = String(text || '').toUpperCase();
+        const full = up.match(/\b(TKM|TOP)-[A-F0-9]{16}\b/);
+        const partial = up.match(/\b(TKM|TOP)\s*-?\s*[A-Z0-9]{0,20}\b/);
+        return { full: full ? full[0] : '', partial: !full && partial ? partial[0] : '' };
+    }
 
-        if (has('admin', 'manusia', 'operator', 'komplain', 'keluhan', 'tidak puas', 'customer service')) {
-            return 'Chat ini dilayani oleh <strong>Asisten AI otomatis</strong>, bukan admin manusia. ' + csAdminHoursNote()
-                + ' Untuk kendala pesanan, siapkan <strong>Kode Pesanan (TKM-...)</strong> Anda agar pengecekan lebih cepat.' + CS_TRACK_BTN;
+    async function csGetJson(url) {
+        try {
+            const res = await fetch(url, { credentials: 'same-origin', headers: { 'Accept': 'application/json' }, cache: 'no-store' });
+            let data = null;
+            try { data = await res.json(); } catch (_) { data = null; }
+            return { http: res.status, data };
+        } catch (_) {
+            return { http: 0, data: null };
         }
-        if (has('refund', 'kembalikan dana', 'pengembalian', 'uang kembali', 'dana kembali')) {
-            return '<strong>Refund:</strong> Asisten AI tidak dapat memproses pengembalian dana secara otomatis. Silakan cek dulu status pesanan Anda. Jika pembayaran sudah diterima tetapi produk belum masuk, simpan <strong>Kode Pesanan (TKM-...)</strong> dan bukti pembayaran untuk disampaikan ke admin pada jam layanan 08:00–22:00 WIB.' + CS_TRACK_BTN;
+    }
+
+    function csRupiah(n) {
+        const v = Number(n);
+        return Number.isFinite(v) && v > 0 ? formatRupiah(v) : '';
+    }
+
+    function csTime(iso) {
+        if (!iso) return '';
+        const d = new Date(iso);
+        if (isNaN(d.getTime())) return '';
+        try {
+            return new Intl.DateTimeFormat('id-ID', { timeZone: 'Asia/Jakarta', day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }).format(d) + ' WIB';
+        } catch (_) {
+            return '';
         }
-        if (has('belum masuk', 'belum diterima', 'tidak masuk', 'belum dapat', 'belum dapet', 'pending', 'tertunda', 'gagal', 'kedaluwarsa', 'expired', 'kendala', 'error', 'bermasalah', 'saldo terpotong', 'terpotong', 'dobel', 'ganda', 'dua kali')) {
-            return '<strong>Kendala Pembayaran / Pesanan:</strong><br>1. Klik <strong>Cek Pesanan</strong> dan masukkan kode <code>TKM-...</code> (kode tampil di halaman status setelah kembali dari iPaymu).<br>2. <em>Menunggu Pembayaran</em>: selesaikan pembayaran di iPaymu sebelum batas waktu.<br>3. <em>Pembayaran Diterima</em>: pembayaran sudah lunas dan pesanan sedang diproses.<br>4. <em>Gagal / Kedaluwarsa</em>: transaksi dibatalkan atau lewat batas waktu; silakan buat pesanan baru.<br>Jika sudah membayar tetapi status tidak berubah, simpan kode pesanan dan bukti bayar untuk admin (jam layanan 08:00–22:00 WIB).' + CS_TRACK_BTN;
-        }
-        if (has('belum tersedia', 'tidak tersedia', 'segera hadir', 'segera', 'coming soon', 'tidak bisa dibeli', 'maintenance')) {
-            const list = csUnavailableList();
-            return '<strong>Produk Belum Tersedia:</strong> Produk bertanda <strong>Segera</strong> belum bisa dibeli karena harga jualnya belum ditetapkan.'
-                + (list ? '<br>Saat ini belum tersedia: ' + escapeHTML(list) + '.' : '')
-                + '<br>Produk bertanda <em>Instan</em> bisa langsung dibeli.';
-        }
-        if (has('salah id', 'id salah', 'salah masuk', 'keliru', 'salah nomor', 'salah akun')) {
-            return '<strong>Salah memasukkan ID:</strong> Periksa kembali ID/nomor tujuan sebelum klik <strong>Lanjut ke Pembayaran</strong>. Di jendela top up ada panduan <em>Cara menemukan ID</em>. Jika pesanan sudah dibayar dengan ID yang salah, cek status pesanan lalu siapkan kode <code>TKM-...</code> untuk disampaikan ke admin pada jam layanan 08:00–22:00 WIB.' + CS_TRACK_BTN;
-        }
-        if (codeMatch || has('cek', 'pesanan', 'status', 'lacak', 'order', 'kode pesanan')) {
-            return (codeMatch ? 'Kode pesanan <code>' + escapeHTML(codeMatch[0]) + '</code> dapat dicek melalui ' : 'Untuk mengecek status pesanan, klik ')
-                + 'tombol <strong>Cek Pesanan</strong> di pojok kanan atas, lalu masukkan kode pesanan dengan format <code>TKM-...</code> (TKM- diikuti 16 karakter). Status yang tampil: <em>Menunggu Pembayaran</em>, <em>Pembayaran Diterima</em>, atau <em>Gagal / Kedaluwarsa</em>.' + CS_TRACK_BTN;
-        }
-        if (has('metode', 'bayar', 'pembayaran', 'qris', 'virtual account', ' va ', 'gopay', 'shopeepay', 'kartu', 'visa', 'mastercard', 'transfer', 'bank')) {
-            return '<strong>Metode Pembayaran:</strong> Setelah klik <strong>Lanjut ke Pembayaran</strong>, Anda diarahkan ke halaman aman <strong>iPaymu</strong> untuk memilih metode: <strong>QRIS</strong>, <strong>Virtual Account</strong> bank, e-wallet seperti <strong>ShopeePay</strong>, atau <strong>Kartu Kredit/Debit</strong> (sesuai yang aktif di akun iPaymu). QRIS dapat dibayar dengan aplikasi DANA, OVO, GoPay, ShopeePay, atau aplikasi lain yang mendukung QRIS.';
-        }
-        if (has('id saya', 'user id', 'cari id', 'lihat id', 'temukan id', 'zone id', 'uid', 'cara menemukan id')) {
-            const p = csFindProduct(low);
-            if (p && ID_TUTORIALS[p.id]) {
-                return '<strong>Cara menemukan ' + escapeHTML(p.idLabel || 'ID') + ' ' + escapeHTML(p.name) + ':</strong><br>' + ID_TUTORIALS[p.id].map((st, i) => (i + 1) + '. ' + escapeHTML(st)).join('<br>');
+    }
+
+    function csStatusCard(rows, tone) {
+        const body = rows.filter(r => r && r[1]).map(r => '<div class="cs-status-row"><span>' + escapeHTML(r[0]) + '</span><strong>' + escapeHTML(r[1]) + '</strong></div>').join('');
+        return '<div class="cs-status cs-status-' + (tone || 'info') + '">' + body + '</div>';
+    }
+
+    async function csLookupOrder(code) {
+        const r = await csGetJson('api/status.php?order_id=' + encodeURIComponent(code));
+        if (r.http === 200 && r.data && r.data.status) {
+            let own = null;
+            if (typeof account !== 'undefined' && account.loggedIn) {
+                const p = await csGetJson('api/profile.php');
+                if (p.http === 200 && p.data && Array.isArray(p.data.orders)) {
+                    own = p.data.orders.find(o => String(o.id || '').toUpperCase() === code) || null;
+                }
             }
-            return 'Buka produk yang ingin di-top up, lalu klik panduan <strong>💡 Cara menemukan ID</strong> di jendela top up untuk melihat langkah sesuai produk tersebut.';
+            return { kind: 'order', code, found: true, data: r.data, own };
         }
+        if (r.http === 404) return { kind: 'order', code, found: false, reason: 'notfound' };
+        if (r.http === 0) return { kind: 'order', code, found: false, reason: 'network' };
+        return { kind: 'order', code, found: false, reason: 'unavailable', http: r.http };
+    }
+
+    async function csLookupTopup(code) {
+        const r = await csGetJson('api/topup_status.php?topup_id=' + encodeURIComponent(code));
+        if (r.http === 200 && r.data && r.data.status) return { kind: 'topup', code, found: true, data: r.data };
+        if (r.http === 401) return { kind: 'topup', code, found: false, reason: 'login' };
+        if (r.http === 404) return { kind: 'topup', code, found: false, reason: 'notfound' };
+        if (r.http === 0) return { kind: 'topup', code, found: false, reason: 'network' };
+        return { kind: 'topup', code, found: false, reason: 'unavailable', http: r.http };
+    }
+
+    function csDescribeLookup(res) {
+        const code = escapeHTML(res.code);
+        if (!res.found) {
+            if (res.reason === 'login') {
+                return {
+                    html: 'Kode isi ulang <code>' + code + '</code> hanya bisa dicek oleh pemiliknya setelah <strong>login dengan Google</strong>. Silakan login lewat tombol akun di pojok kanan atas, lalu kirim ulang kode <code>TOP-...</code> di chat ini.<br><br>Jika Anda sudah login tetapi kode tetap tidak ditemukan, atau saldo isi ulang belum masuk padahal sudah dibayar, saya bisa bantu buat ringkasan untuk Admin.',
+                    chips: [CS_TICKET_CHIP, ...CS_DONE_CHIPS],
+                    note: 'Kode isi ulang belum bisa dicek (perlu login pemilik).'
+                };
+            }
+            if (res.reason === 'notfound') {
+                return {
+                    html: 'Kode <code>' + code + '</code> <strong>tidak ditemukan</strong> di sistem TOKOME. Biasanya ini terjadi karena ada karakter yang salah ketik atau kurang lengkap. Kode pesanan berbentuk <code>TKM-</code> diikuti 16 karakter, dan kode isi ulang <code>TOP-</code> diikuti 16 karakter. Kode tampil di halaman status setelah kembali dari halaman pembayaran, atau di <strong>Profil Saya</strong> jika Anda login.<br><br>Coba salin ulang kode lengkapnya dan kirim lagi di sini. Jika kode sudah benar tetapi tetap tidak ditemukan, saya bantu buatkan ringkasan untuk Admin.',
+                    chips: [{ label: 'Di mana saya melihat kode?', choice: 'di mana melihat kode pesanan' }, CS_TICKET_CHIP],
+                    note: 'Kode tidak ditemukan di sistem.'
+                };
+            }
+            return {
+                html: 'Maaf, status <code>' + code + '</code> <strong>belum bisa dicek otomatis</strong> saat ini' + (res.reason === 'network' ? ' karena koneksi ke server terputus' : ' karena layanan status belum merespons') + '. Dana dan pesanan Anda tetap tercatat di sistem. Coba kirim ulang kodenya beberapa saat lagi, atau cek lewat tombol <strong>Cek Pesanan</strong>. Jika tetap tidak bisa, saya bantu siapkan ringkasan untuk Admin.<div class="cs-actions">' + CS_TRACK_BTN + '</div>',
+                chips: [{ label: '🔄 Coba cek lagi', choice: res.code }, CS_TICKET_CHIP],
+                note: 'Status belum bisa dicek otomatis.'
+            };
+        }
+
+        if (res.kind === 'topup') {
+            const t = res.data;
+            const st = String(t.status || '');
+            const amount = csRupiah(t.amount);
+            const card = csStatusCard([
+                ['Kode Isi Ulang', res.code],
+                ['Nominal', amount],
+                ['Status', String(t.label || st)],
+                ['Metode', String(t.channel || '')],
+                ['Dibuat', csTime(t.created)]
+            ], st === 'paid' ? 'ok' : (st === 'pending' ? 'wait' : 'warn'));
+            if (st === 'paid') {
+                const bal = csRupiah(t.balance);
+                return {
+                    html: card + 'Isi ulang DOMPETME ini <strong>berhasil</strong> dan saldo sudah masuk' + (bal ? ' (saldo saat ini <strong>' + escapeHTML(bal) + '</strong>)' : '') + '. Anda bisa langsung memakainya untuk transaksi di TOKOME. Riwayatnya ada di <strong>Profil Saya → Mutasi DOMPETME</strong>.',
+                    chips: CS_DONE_CHIPS,
+                    note: 'Isi ulang DOMPETME berhasil.'
+                };
+            }
+            if (st === 'review') {
+                return {
+                    html: card + 'Pembayaran isi ulang ini sudah diterima, tetapi saldo <strong>perlu diperiksa Admin</strong> sebelum masuk. Saldo Anda aman dan tidak hilang. Agar cepat ditangani, saya bantu buatkan ringkasan untuk Admin.',
+                    chips: [CS_TICKET_CHIP, { label: '🔄 Cek ulang status', choice: res.code }],
+                    note: 'Isi ulang dibayar tetapi perlu bantuan Admin.'
+                };
+            }
+            if (st === 'failed') {
+                return {
+                    html: card + 'Isi ulang ini <strong>gagal atau kedaluwarsa</strong>, jadi saldo DOMPETME tidak bertambah dari transaksi ini. Jika Anda merasa sudah membayar tetapi statusnya seperti ini, jangan membayar ulang dulu. Kirim bukti pembayaran dan saya bantu alur pengecekan pembayaran.',
+                    chips: [{ label: 'Saya sudah membayar', choice: 'saldo terpotong tapi isi ulang gagal' }, CS_TICKET_CHIP, ...CS_DONE_CHIPS],
+                    note: 'Isi ulang gagal atau kedaluwarsa.'
+                };
+            }
+            return {
+                html: card + 'Isi ulang ini masih <strong>menunggu pembayaran</strong>. Selesaikan pembayaran sebelum batas waktu di halaman pembayaran resmi. Saldo DOMPETME baru bertambah setelah pembayaran dikonfirmasi lunas. Jika sudah membayar tetapi status belum berubah, tunggu beberapa menit lalu cek ulang.',
+                chips: [{ label: '🔄 Cek ulang status', choice: res.code }, { label: 'Sudah bayar tapi belum berubah', choice: 'sudah bayar tapi status belum berubah' }, ...CS_DONE_CHIPS],
+                note: 'Isi ulang menunggu pembayaran.'
+            };
+        }
+
+        const o = res.data;
+        const st = String(o.status || '');
+        const ful = String(o.fulfillment || 'none');
+        const own = res.own;
+        const refund = own ? String(own.refund_status || 'none') : '';
+        const product = [o.product_name || o.product || '', o.item || ''].filter(Boolean).join(' — ');
+        let label = 'Menunggu Pembayaran';
+        let tone = 'wait';
+        if (st === 'paid') {
+            label = ful === 'sent' ? 'Lunas · Produk Terkirim' : (ful === 'processing' ? 'Lunas · Sedang Diproses' : 'Lunas · Perlu Bantuan');
+            tone = ful === 'sent' ? 'ok' : (ful === 'processing' ? 'info' : 'warn');
+        } else if (st === 'failed') {
+            label = 'Gagal / Kedaluwarsa';
+            tone = 'warn';
+        }
+        if (refund === 'credited') { label = 'Gagal dikirim · Dikembalikan ke DOMPETME'; tone = 'ok'; }
+        if (refund === 'ipaymu_refunded') { label = 'Dana dikembalikan ke metode asal'; tone = 'ok'; }
+        const card = csStatusCard([
+            ['Kode Pesanan', res.code],
+            ['Produk', product],
+            ['Total', csRupiah(o.total)],
+            ['Status', label],
+            ['Dibuat', csTime(o.created)],
+            ['Diperbarui', csTime(o.updated)]
+        ], tone);
+
+        if (refund === 'credited') {
+            return {
+                html: card + 'Pengiriman pesanan ini <strong>dipastikan gagal</strong>, dan dananya <strong>sudah dikembalikan ke saldo DOMPETME</strong> akun Anda. Cek di <strong>Profil Saya → tab DOMPETME / Mutasi DOMPETME</strong>. Saldo itu bisa langsung dipakai untuk pesanan berikutnya di TOKOME.<br><br>Sesuai ' + csLink('kebijakan-refund.html') + ', saldo DOMPETME digunakan untuk transaksi di TOKOME dan tidak dicairkan ke rekening bank.',
+                chips: [{ label: 'Bisa dicairkan ke rekening?', choice: 'saya mau refund dicairkan ke rekening' }, ...CS_DONE_CHIPS],
+                note: 'Pengiriman gagal, dana sudah dikembalikan ke DOMPETME.'
+            };
+        }
+        if (refund === 'ipaymu_refunded') {
+            return {
+                html: card + 'Pembayaran pesanan ini tercatat <strong>dikembalikan oleh layanan pembayaran resmi</strong> ke metode pembayaran asal, sehingga tidak dikreditkan lagi ke DOMPETME agar tidak terjadi pengembalian ganda. Waktu dana sampai mengikuti pihak pembayaran. Jika dalam beberapa hari kerja dana belum terlihat, saya bantu buatkan ringkasan untuk Admin.',
+                chips: [CS_TICKET_CHIP, ...CS_DONE_CHIPS],
+                note: 'Dana dikembalikan oleh layanan pembayaran resmi.'
+            };
+        }
+        if (st === 'paid' && ful === 'sent') {
+            return {
+                html: card + 'Pesanan ini <strong>sudah terkirim</strong> ke ID tujuan yang dimasukkan saat checkout. Jika produk belum terlihat:<br>1. Keluar lalu masuk kembali (relog) ke game atau aplikasi.<br>2. Cek kotak surat / hadiah, atau riwayat transaksi di dalam game atau aplikasi.<br>3. Pastikan Anda masuk ke akun dengan ID yang sama seperti saat membeli.<br><br>Nomor seri (SN) tidak ditampilkan di status publik ini. Jika setelah langkah di atas produk tetap tidak terlihat, kirim kabar di sini dan kita lanjutkan pengecekan bersama.',
+                chips: [{ label: 'Sudah terlihat', choice: 'sudah terbantu', tone: 'ok' }, { label: 'Masih belum terlihat', choice: 'produk terkirim tapi belum terlihat' }, { label: 'Ternyata ID tujuan salah', choice: 'saya salah masukin user id' }],
+                note: 'Produk sudah terkirim.'
+            };
+        }
+        if (st === 'paid' && ful === 'processing') {
+            return {
+                html: card + 'Pembayaran sudah <strong>diterima</strong> dan pesanan sedang <strong>diproses secara otomatis</strong> oleh sistem pemrosesan TOKOME. Biasanya produk masuk dalam beberapa detik sampai beberapa menit, tetapi bisa lebih lama jika antrean sedang padat atau terjadi gangguan.<br><br>Silakan tunggu sebentar lalu cek ulang. Jika sudah lebih dari sekitar 30 menit dan masih diproses, saya bantu buatkan ringkasan untuk Admin agar diperiksa.',
+                chips: [{ label: '🔄 Cek ulang status', choice: res.code }, { label: 'Sudah lebih dari 30 menit', choice: 'pesanan masih diproses lebih dari 30 menit' }, ...CS_DONE_CHIPS],
+                note: 'Pembayaran diterima, pesanan sedang diproses.'
+            };
+        }
+        if (st === 'paid') {
+            return {
+                html: card + 'Pembayaran pesanan ini sudah <strong>diterima</strong>, tetapi pengirimannya berstatus <strong>Perlu Bantuan</strong>. Status ini <strong>belum berarti gagal</strong>: pesanan diperiksa dulu karena produk masih mungkin terkirim. Dana Anda aman.<br><br>Agar cepat ada titik temu, saya sarankan membuat ringkasan penyelesaian untuk Admin. Sertakan ID tujuan dan, bila ada, bukti pembayaran.',
+                chips: [CS_TICKET_CHIP, { label: '🔄 Cek ulang status', choice: res.code }, { label: 'Bagaimana soal refund?', choice: 'refund dan saldo dompetme' }],
+                note: 'Pembayaran diterima, pengiriman perlu bantuan.'
+            };
+        }
+        if (st === 'failed') {
+            return {
+                html: card + 'Pesanan ini <strong>gagal atau kedaluwarsa</strong>, sehingga tidak diproses dan produk tidak dikirim. Jika Anda <strong>tidak jadi membayar</strong>, tidak ada tagihan yang selesai dan Anda cukup membuat pesanan baru.<br><br>Jika saldo bank atau e-wallet Anda <strong>sudah terpotong</strong>, jangan membayar ulang dulu. Kita cek bersama melalui alur pembayaran terpotong atau ganda.',
+                chips: [{ label: 'Saldo saya terpotong', choice: 'pesanan kedaluwarsa tapi saldo terpotong' }, { label: 'Buat pesanan baru', choice: 'cara top up' }, CS_TICKET_CHIP],
+                note: 'Pesanan gagal atau kedaluwarsa.'
+            };
+        }
+        return {
+            html: card + 'Pesanan ini masih <strong>menunggu pembayaran</strong>. Selesaikan pembayaran di halaman pembayaran resmi sebelum batas waktu yang tertera di sana. Pesanan baru diproses setelah pembayaran dikonfirmasi lunas.<br><br>Jika Anda sudah membayar tetapi status belum berubah, tunggu beberapa menit lalu cek ulang. Jika saldo sudah terpotong, kita lanjutkan ke pengecekan pembayaran.',
+            chips: [{ label: '🔄 Cek ulang status', choice: res.code }, { label: 'Sudah bayar tapi belum berubah', choice: 'sudah bayar tapi status belum berubah' }, { label: 'Cara membayar', choice: 'metode pembayaran' }, ...CS_DONE_CHIPS],
+            note: 'Pesanan menunggu pembayaran.'
+        };
+    }
+
+    async function csHandleCode(code, kind) {
+        const seq = ++cs.seq;
+        appendChat('bot', '🔎 Sedang mengecek <code>' + escapeHTML(code) + '</code>...');
+        const res = kind === 'topup' ? await csLookupTopup(code) : await csLookupOrder(code);
+        if (seq !== cs.seq) return;
+        const box = document.getElementById('cs-messages');
+        const pending = box ? box.querySelector('.cs-msg-bot:last-of-type') : null;
+        if (pending && pending.textContent.indexOf('Sedang mengecek') === 0) pending.remove();
+        const desc = csDescribeLookup(res);
+        cs.lastLookup = res;
+        cs.lookupNote = desc.note || '';
+        if (res.found || res.reason === 'notfound') cs.ticketDraft.orderCode = code;
+        if (res.found && res.kind === 'order') {
+            const pn = [res.data.product_name || res.data.product || '', res.data.item || ''].filter(Boolean).join(' — ');
+            if (pn && !cs.ticketDraft.productTarget) cs.ticketDraft.productTarget = pn;
+        }
+        if (res.found && res.kind === 'topup' && !cs.ticketDraft.productTarget) {
+            cs.ticketDraft.productTarget = 'Isi ulang DOMPETME' + (csRupiah(res.data.amount) ? ' ' + csRupiah(res.data.amount) : '');
+        }
+        if (!cs.topic) cs.topic = 'lookup';
+
+        if (cs.step && cs.step.indexOf('ticket_') === 0) {
+            cs.ticketStatusNote = desc.note || '';
+            csBot(desc.html + '<br><br>Kode ini saya simpan untuk ringkasan Admin.', []);
+            csTicketAdvance('');
+            return;
+        }
+        cs.step = 'after_lookup';
+        csBot(desc.html, desc.chips);
+    }
+
+    // ---------- Ticket / mediation ----------
+    function csTicketStart(intro) {
+        cs.step = 'ticket_code';
+        cs.topic = cs.topic || 'admin';
+        if (!cs.ticketDraft.issueSummary && cs.lastIssue) cs.ticketDraft.issueSummary = cs.lastIssue;
+        const lead = intro || 'Baik, mari kita cari <strong>titik temu</strong> dengan Admin. Saya akan menyusun <strong>Ringkasan Penyelesaian TOKOME</strong> yang bisa Anda salin dan kirim ke Admin. Saya hanya menanyakan data yang belum ada.';
+        csTicketAdvance(lead);
+    }
+
+    function csTicketAdvance(lead) {
+        const d = cs.ticketDraft;
+        const pre = lead ? lead + '<br><br>' : '';
+        if (!d.orderCode) {
+            cs.step = 'ticket_code';
+            csBot(pre + '<strong>Langkah 1 dari 4 · Kode Pesanan</strong><br>Kirim kode pesanan <code>TKM-...</code> atau kode isi ulang <code>TOP-...</code>. Jika belum punya, pilih tombol di bawah.', [
+                { label: 'Belum punya kode', choice: 'belum punya kode' }
+            ]);
+            return;
+        }
+        if (!d.productTarget) {
+            cs.step = 'ticket_product';
+            const pay = cs.topic === 'payment';
+            csBot(pre + '<strong>Langkah 2 dari 4 · ' + (pay ? 'Produk &amp; metode bayar' : 'Produk &amp; ID Tujuan') + '</strong><br>'
+                + (pay ? 'Tulis produk yang dibeli dan metode pembayarannya, misalnya <em>Mobile Legends 86 Diamond, QRIS</em>.' : 'Tulis nama produk, nominal, dan ID/nomor tujuan, misalnya <em>Mobile Legends 86 Diamond, ID 12345678 (1234)</em>.'), []);
+            return;
+        }
+        if (!d.issueSummary) {
+            cs.step = 'ticket_issue';
+            csBot(pre + '<strong>Langkah 3 dari 4 · Kronologi</strong><br>Ceritakan singkat apa yang terjadi, misalnya kapan membayar dan apa yang belum sesuai.', []);
+            return;
+        }
+        if (!d.expectedResolution) {
+            cs.step = 'ticket_expect';
+            csBot(pre + '<strong>Langkah 4 dari 4 · Titik temu yang Anda harapkan</strong><br>Solusi seperti apa yang Anda harapkan? Pilih salah satu, atau tulis sendiri.', [
+                { label: 'Kirim ulang pesanan', choice: 'Kirim ulang pesanan' },
+                { label: 'Refund ke DOMPETME', choice: 'Refund ke DOMPETME' },
+                { label: 'Cek pembayaran ganda/terpotong', choice: 'Cek pembayaran ganda/terpotong' },
+                { label: 'Bantuan lainnya', choice: 'Bantuan lainnya' }
+            ]);
+            return;
+        }
+        csTicketShow();
+    }
+
+    function csNowWib() {
+        try {
+            return new Intl.DateTimeFormat('id-ID', { timeZone: 'Asia/Jakarta', day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }).format(new Date()) + ' WIB';
+        } catch (_) {
+            return new Date().toLocaleString('id-ID');
+        }
+    }
+
+    function csTicketText() {
+        const d = cs.ticketDraft;
+        const lines = [
+            'RINGKASAN PENYELESAIAN TOKOME',
+            'Waktu: ' + csNowWib(),
+            'Kode Pesanan: ' + (d.orderCode || '-'),
+            'Produk & ID Tujuan / Metode Bayar: ' + (d.productTarget || '-'),
+            'Kronologi: ' + (d.issueSummary || '-'),
+            'Solusi yang diharapkan: ' + (d.expectedResolution || '-')
+        ];
+        if (cs.ticketStatusNote) lines.push('Hasil cek status di chat: ' + cs.ticketStatusNote);
+        lines.push('Catatan: mohon diperiksa bersama agar tercapai penyelesaian yang adil bagi pembeli dan penjual.');
+        return lines.join('\n');
+    }
+
+    function csTicketShow() {
+        cs.step = 'ticket_done';
+        const d = cs.ticketDraft;
+        const row = (k, v) => '<div class="cs-ticket-row"><span>' + escapeHTML(k) + '</span><strong>' + escapeHTML(v || '-') + '</strong></div>';
+        const html = 'Terima kasih, datanya sudah lengkap. Berikut ringkasan yang bisa Anda kirim ke Admin:'
+            + '<div class="cs-ticket" id="cs-ticket-card">'
+            + '<div class="cs-ticket-title">Ringkasan Penyelesaian TOKOME</div>'
+            + row('Waktu', csNowWib())
+            + row('Kode Pesanan', d.orderCode)
+            + row('Produk & ID Tujuan / Metode Bayar', d.productTarget)
+            + row('Kronologi', d.issueSummary)
+            + row('Solusi yang diharapkan', d.expectedResolution)
+            + (cs.ticketStatusNote ? row('Hasil cek status', cs.ticketStatusNote) : '')
+            + '<p class="cs-ticket-note"><strong>Untuk pembeli:</strong> simpan kode pesanan dan bukti pembayaran. <strong>Untuk penjual:</strong> cocokkan catatan pembayaran dan pengiriman, lalu sampaikan hasilnya agar tercapai kesepakatan yang adil.</p>'
+            + '<div class="cs-ticket-actions">'
+            + '<button type="button" class="cs-action cs-copy" data-cs-action="copy-ticket">📋 Salin Ringkasan</button>'
+            + '<a class="cs-action" href="kontak.html">Buka Halaman Kontak</a>'
+            + '</div></div>'
+            + '<br>Salin ringkasan ini, lalu buka ' + csLink('kontak.html') + ' untuk melihat saluran CS yang tersedia. ' + csAdminHoursNote()
+            + ' Jangan pernah mengirim kata sandi, PIN, atau kode OTP.';
+        csBot(html, [
+            { label: '✅ Sudah Terbantu', choice: 'sudah terbantu', tone: 'ok' },
+            { label: 'Ubah data ringkasan', choice: 'ubah data ringkasan' }
+        ]);
+    }
+
+    function csTicketInput(text, low) {
+        const d = cs.ticketDraft;
+        if (cs.step === 'ticket_code') {
+            if (low.includes('belum punya') || low.includes('tidak punya') || low.includes('gak punya') || low.includes('ga punya') || low.includes('tidak ada kode')) {
+                d.orderCode = 'Belum punya kode';
+                csTicketAdvance('');
+                return true;
+            }
+            const codes = csExtractCodes(text);
+            if (codes.full) return false; // handled by lookup
+            if (codes.partial) {
+                csBot('Kode itu belum lengkap. Formatnya <code>TKM-</code> atau <code>TOP-</code> diikuti 16 karakter. Kirim kode lengkapnya, atau pilih <strong>Belum punya kode</strong>.', [{ label: 'Belum punya kode', choice: 'belum punya kode' }]);
+                return true;
+            }
+            csBot('Saya belum melihat kode pesanan. Kirim kode <code>TKM-...</code> atau <code>TOP-...</code>, atau pilih <strong>Belum punya kode</strong>.', [{ label: 'Belum punya kode', choice: 'belum punya kode' }]);
+            return true;
+        }
+        if (cs.step === 'ticket_product') {
+            d.productTarget = text.slice(0, 180);
+            csTicketAdvance('');
+            return true;
+        }
+        if (cs.step === 'ticket_issue') {
+            d.issueSummary = text.slice(0, 300);
+            csTicketAdvance('');
+            return true;
+        }
+        if (cs.step === 'ticket_expect') {
+            d.expectedResolution = text.slice(0, 180);
+            csTicketAdvance('');
+            return true;
+        }
+        return false;
+    }
+
+    // ---------- Topic replies ----------
+    function csReplyNotReceived(low, prod) {
+        cs.topic = 'not_received';
+        cs.step = 'ask_code';
+        if (!cs.lastIssue) cs.lastIssue = 'Pesanan belum masuk atau lama diproses.';
+        const pname = prod ? ' untuk <strong>' + escapeHTML(prod.name) + '</strong>' : '';
+        return {
+            html: 'Saya bantu cek pesanan' + pname + ' yang belum masuk. Agar hasilnya pasti, kirim <strong>Kode Pesanan</strong> Anda (<code>TKM-...</code>). Saya akan mengecek statusnya langsung di chat ini.<br><br>Jika belum menemukan kodenya, pilih tombol di bawah dan kita telusuri langkah demi langkah.',
+            chips: [
+                { label: 'Di mana melihat kode?', choice: 'di mana melihat kode pesanan' },
+                { label: 'Lanjut tanpa kode', choice: 'lanjut tanpa kode pesanan belum masuk' },
+                CS_TICKET_CHIP
+            ]
+        };
+    }
+
+    function csReplyNotReceivedGuide() {
+        cs.topic = 'not_received';
+        cs.step = 'diagnose';
+        cs.depth = 1;
+        return {
+            html: '<strong>Penelusuran pesanan belum masuk:</strong><br>'
+                + '1. <strong>Cek status bayar.</strong> Jika masih <em>Menunggu Pembayaran</em>, pesanan belum diproses sampai pembayaran lunas.<br>'
+                + '2. <strong>Cek antrean otomatis.</strong> Jika <em>Lunas · Sedang Diproses</em>, sistem pemrosesan sedang mengirim. Biasanya beberapa detik sampai beberapa menit.<br>'
+                + '3. <strong>Cek ID tujuan.</strong> Pastikan User ID / Server / nomor yang dimasukkan sama dengan akun yang Anda buka.<br>'
+                + '4. Jika status <em>Produk Terkirim</em> tetapi belum terlihat, relog lalu cek kotak surat atau riwayat di game/aplikasi.<br><br>'
+                + 'Bagian mana yang paling sesuai dengan kondisi Anda?',
+            chips: [
+                { label: 'Status masih menunggu bayar', choice: 'status masih menunggu pembayaran' },
+                { label: 'Sudah bayar, masih diproses', choice: 'sudah bayar masih diproses' },
+                { label: 'Status terkirim tapi belum terlihat', choice: 'produk terkirim tapi belum terlihat' },
+                { label: 'Status Perlu Bantuan', choice: 'status pesanan perlu bantuan' },
+                CS_TICKET_CHIP
+            ]
+        };
+    }
+
+    function csReplyPayment(low) {
+        cs.topic = 'payment';
+        cs.step = 'payment_branch';
+        if (!cs.lastIssue) cs.lastIssue = 'Kendala pembayaran.';
+        const dbl = low.includes('ganda') || low.includes('dobel') || low.includes('dua kali') || low.includes('2 kali');
+        const cut = low.includes('terpotong');
+        let lead = 'Mari kita bedakan dulu jenis kendala pembayarannya, supaya solusinya tepat.';
+        if (dbl) lead = 'Saya mengerti pembayaran ganda sangat mengganggu. Kita cek dengan tenang berdasarkan catatan pembayaran.';
+        else if (cut) lead = 'Saya mengerti saldo yang terpotong membuat khawatir. Dana Anda perlu dicocokkan dulu dengan status pesanan, jadi jangan membayar ulang dulu.';
+        return {
+            html: lead + '<br><br>Kondisi mana yang paling sesuai?<br>'
+                + '• <strong>Belum selesai bayar</strong> lewat QRIS, VA, atau e-wallet.<br>'
+                + '• <strong>Pesanan kedaluwarsa</strong> tetapi saldo sudah terpotong.<br>'
+                + '• <strong>Membayar dua kali</strong> untuk pesanan yang sama.<br><br>'
+                + 'Jika punya kode <code>TKM-...</code> atau <code>TOP-...</code>, kirim saja di sini agar saya cek statusnya.',
+            chips: [
+                { label: 'Belum selesai bayar', choice: 'pembayaran qris va e-wallet belum selesai' },
+                { label: 'Kedaluwarsa tapi terpotong', choice: 'pesanan kedaluwarsa tapi saldo terpotong' },
+                { label: 'Bayar dua kali', choice: 'saya membayar dua kali' },
+                CS_TICKET_CHIP
+            ]
+        };
+    }
+
+    function csReplyPaymentBranch(kind) {
+        cs.topic = 'payment';
+        cs.step = 'payment_detail';
+        if (kind === 'double') {
+            cs.lastIssue = cs.lastIssue || 'Pembayaran ganda.';
+            return {
+                html: '<strong>Pembayaran ganda:</strong> pembayaran TOKOME diverifikasi melalui layanan pembayaran resmi. Jika satu pesanan terbayar dua kali, kelebihannya diperiksa dari catatan pembayaran dan bukti pembayaran.<br><br>'
+                    + 'Sesuai ' + csLink('kebijakan-refund.html') + ', jangan membayar ulang sebelum mengecek status. Jika pembayaran ganda terbukti, kelebihannya dikembalikan sesuai kesepakatan: ke saldo DOMPETME untuk pengguna login, atau melalui metode yang disepakati untuk pembeli tamu.<br><br>'
+                    + '<strong>Siapkan:</strong> kode pesanan, waktu pembayaran, nominal, metode pembayaran, dan bukti kedua pembayaran. Saya bisa menyusunnya menjadi ringkasan untuk Admin agar ada titik temu yang adil.',
+                chips: [CS_TICKET_CHIP, { label: 'Cek status pesanan dulu', choice: 'cek pesanan' }, ...CS_DONE_CHIPS]
+            };
+        }
+        if (kind === 'cut') {
+            cs.lastIssue = cs.lastIssue || 'Saldo terpotong tetapi status pesanan tidak sesuai.';
+            return {
+                html: '<strong>Saldo terpotong tetapi pesanan belum sesuai:</strong><br>'
+                    + '1. Jangan membayar ulang dulu.<br>'
+                    + '2. Cek status dengan kode <code>TKM-...</code> di chat ini. Jika ternyata sudah <em>Lunas</em>, pesanan sedang atau sudah diproses.<br>'
+                    + '3. Jika pesanan <em>Kedaluwarsa</em> padahal saldo terpotong, pembayaran perlu dicocokkan dengan catatan layanan pembayaran resmi. Simpan bukti mutasi.<br><br>'
+                    + 'Kirim kode pesanannya jika ada, atau buat ringkasan untuk Admin agar pembayaran ditelusuri bersama.',
+                chips: [CS_TICKET_CHIP, ...CS_DONE_CHIPS]
+            };
+        }
+        return {
+            html: '<strong>Pembayaran belum selesai:</strong><br>'
+                + '1. Buka kembali halaman pembayaran resmi dari pesanan yang sama, lalu selesaikan sebelum batas waktu.<br>'
+                + '2. Untuk QRIS, pastikan pembayaran di aplikasi berhasil dan simpan buktinya.<br>'
+                + '3. Untuk Virtual Account, pastikan nominal dan nomor VA sama persis.<br>'
+                + '4. Setelah membayar, cek status dengan kode <code>TKM-...</code> di chat ini.<br><br>'
+                + 'Jika batas waktu sudah habis dan belum membayar, buat pesanan baru. Jika sudah membayar tetapi status belum berubah, pilih kendala saldo terpotong.',
+            chips: [
+                { label: 'Sudah bayar tapi belum berubah', choice: 'sudah bayar tapi status belum berubah' },
+                { label: 'Metode pembayaran', choice: 'metode pembayaran' },
+                ...CS_DONE_CHIPS
+            ]
+        };
+    }
+
+    function csReplyRefund(low) {
+        cs.topic = 'refund';
+        cs.step = 'refund';
+        const cash = low.includes('rekening') || low.includes('cair') || low.includes('tunai') || low.includes('bank') || low.includes('tarik');
+        if (cash) return csReplyCashRefund();
+        return {
+            html: '<strong>Refund &amp; saldo DOMPETME</strong>, sesuai ' + csLink('kebijakan-refund.html') + ':<br>'
+                + '• Jika pembayaran sudah diterima tetapi pengiriman <strong>dipastikan gagal</strong>, dana dikembalikan.<br>'
+                + '• Pengguna yang <strong>login dengan Google</strong>: refund otomatis masuk ke <strong>DOMPETME</strong>. Cek di <strong>Profil Saya → tab Refund</strong> atau <strong>Mutasi DOMPETME</strong>.<br>'
+                + '• Pembeli <strong>tamu</strong>: refund tidak masuk DOMPETME. Hubungi CS dengan kode pesanan dan bukti pembayaran agar ditangani manual.<br>'
+                + '• Produk yang <strong>sudah terkirim</strong> bersifat final dan tidak dapat dikembalikan.<br>'
+                + '• Isi ulang DOMPETME: Rp10.000–Rp1.000.000, kelipatan Rp1.000. Saldo dipakai untuk transaksi di TOKOME dan <strong>tidak dicairkan</strong> ke bank.<br><br>'
+                + 'Kirim kode <code>TKM-...</code> jika ingin saya cek status pesanannya.',
+            chips: [
+                { label: 'Refund saya belum masuk', choice: 'refund saya belum masuk' },
+                { label: 'Mau dicairkan ke rekening', choice: 'saya mau refund dicairkan ke rekening' },
+                { label: 'Cara isi ulang DOMPETME', choice: 'cara isi ulang dompetme' },
+                ...CS_DONE_CHIPS
+            ]
+        };
+    }
+
+    function csReplyCashRefund() {
+        cs.topic = 'refund';
+        cs.step = 'cash_refund';
+        return {
+            html: 'Saya mengerti Anda ingin dananya kembali ke rekening atau e-wallet, dan itu wajar untuk ditanyakan. Saya sampaikan dengan jelas dan tetap mencari jalan tengah.<br><br>'
+                + 'Sesuai ' + csLink('kebijakan-refund.html') + ', refund pesanan pengguna login yang gagal dikirim masuk ke <strong>saldo DOMPETME</strong>. Saldo ini bisa langsung dipakai untuk transaksi berikutnya di TOKOME, tetapi <strong>tidak dapat dicairkan</strong> ke rekening bank atau e-wallet.<br><br>'
+                + '<strong>Jalan tengah yang bisa kita ambil:</strong><br>'
+                + '• Gunakan saldo DOMPETME untuk produk lain yang memang Anda butuhkan, misalnya game lain, pulsa, atau voucher.<br>'
+                + '• Jika kasusnya khusus, seperti <strong>pembayaran ganda</strong> atau pembayaran yang dikembalikan layanan pembayaran resmi ke metode asal, Admin dapat meninjau dan mencari kesepakatan.<br><br>'
+                + 'Mau saya bantu cek status pesanannya, atau buatkan ringkasan agar Admin meninjau kasus khusus?',
+            chips: [
+                { label: 'Pakai saldo untuk produk lain', choice: 'saya pakai saldo dompetme untuk produk lain' },
+                { label: 'Ini pembayaran ganda', choice: 'saya membayar dua kali' },
+                CS_TICKET_CHIP,
+                ...CS_DONE_CHIPS
+            ]
+        };
+    }
+
+    function csReplyWrongId() {
+        cs.topic = 'wrong_id';
+        cs.step = 'wrong_id';
+        if (!cs.lastIssue) cs.lastIssue = 'Salah memasukkan ID tujuan.';
+        return {
+            html: 'Tidak apa-apa, kesalahan input bisa terjadi dan kita cek dengan tenang. Hasilnya tergantung sudah sampai mana pesanannya:<br><br>'
+                + '• <strong>Belum dibayar:</strong> masih bisa diselamatkan. Jangan lanjutkan pembayaran, lalu buat pesanan baru dengan ID yang benar.<br>'
+                + '• <strong>Gagal dikirim:</strong> dana dikembalikan sesuai ' + csLink('kebijakan-refund.html') + ' (ke DOMPETME jika login, atau ditangani manual jika tamu).<br>'
+                + '• <strong>Sudah terkirim ke ID yang dimasukkan:</strong> produk digital tidak dapat ditarik kembali oleh penjual maupun penerbit layanan, termasuk jika ID-nya salah. Ini berlaku sama untuk kedua pihak.<br><br>'
+                + 'Agar adil dan transparan, kirim kode <code>TKM-...</code>. Saya cek catatan pengirimannya di sini, sehingga Anda dan penjual melihat data yang sama.',
+            chips: [
+                { label: 'Belum saya bayar', choice: 'pesanan salah id belum dibayar' },
+                { label: 'Sudah dibayar', choice: 'pesanan salah id sudah dibayar' },
+                { label: 'Cara menemukan ID', choice: 'cara menemukan id' },
+                CS_TICKET_CHIP
+            ]
+        };
+    }
+
+    function csReplyComplaint() {
+        cs.topic = 'complaint';
+        cs.step = 'complaint';
+        if (!cs.lastIssue) cs.lastIssue = 'Pelanggan menyampaikan kekecewaan dan meminta penyelesaian.';
+        return {
+            html: 'Kami mengerti ini bikin khawatir, dan maaf jika pengalaman Anda belum sesuai harapan. Keluhan Anda penting dan akan kita telusuri dengan data, bukan dengan berdebat.<br><br>'
+                + 'Langkah paling adil adalah mengecek catatan pesanan yang sama-sama bisa dilihat. Kirim <strong>Kode Pesanan</strong> (<code>TKM-...</code>) di sini, saya cek status pembayaran dan pengirimannya.<br><br>'
+                + 'Jika setelah itu masih belum selesai, saya bantu buat <strong>ringkasan penyelesaian untuk Admin</strong> agar tercapai titik temu yang adil. Pembayaran TOKOME diproses melalui layanan pembayaran resmi, dan TOKOME tidak pernah meminta kata sandi, PIN, atau OTP.',
+            chips: [
+                { label: 'Di mana melihat kode?', choice: 'di mana melihat kode pesanan' },
+                CS_TICKET_CHIP,
+                { label: 'Lihat Kebijakan Refund', choice: 'refund dan saldo dompetme' }
+            ]
+        };
+    }
+
+    function csReplyHowTo() {
+        cs.topic = 'howto';
+        cs.step = 'howto';
+        return {
+            html: '<strong>Cara Top Up:</strong><br>1. Pilih produk bertanda <em>Instan</em> di katalog, atau klik banner game di bagian atas.<br>2. Masukkan ID / nomor tujuan (lihat panduan <em>Cara menemukan ID</em>).<br>3. Pilih nominal / paket.<br>4. Klik <strong>Lanjut ke Pembayaran</strong>. Jika login, Anda juga bisa membayar dengan saldo DOMPETME bila saldo cukup.<br>5. Selesaikan pembayaran di halaman pembayaran resmi yang aman.<br>6. Setelah kembali ke TOKOME, status pesanan tampil dan bisa dicek lagi dengan kode <code>TKM-...</code>, termasuk langsung di chat ini.',
+            chips: [
+                { label: 'Metode pembayaran', choice: 'metode pembayaran' },
+                { label: 'Cara menemukan ID', choice: 'cara menemukan id' },
+                ...CS_DONE_CHIPS
+            ]
+        };
+    }
+
+    function csReplyMethods() {
+        cs.topic = 'howto';
+        cs.step = 'methods';
+        return {
+            html: '<strong>Metode Pembayaran:</strong> Setelah klik <strong>Lanjut ke Pembayaran</strong>, Anda diarahkan ke halaman pembayaran resmi yang aman untuk memilih metode yang aktif, misalnya:<br>'
+                + '• <strong>QRIS</strong>, bisa dibayar dari DANA, OVO, GoPay, ShopeePay, atau aplikasi lain yang mendukung QRIS.<br>'
+                + '• <strong>Virtual Account</strong> bank.<br>'
+                + '• <strong>E-Wallet</strong> seperti ShopeePay.<br>'
+                + '• <strong>Kartu Kredit/Debit</strong>.<br><br>'
+                + 'Pengguna yang login juga dapat membayar dengan saldo <strong>DOMPETME</strong>. Jangan bagikan kata sandi, PIN, atau OTP kepada siapa pun.',
+            chips: [
+                { label: 'Cara top up', choice: 'cara top up' },
+                { label: 'Kendala pembayaran', choice: 'kendala pembayaran' },
+                ...CS_DONE_CHIPS
+            ]
+        };
+    }
+
+    function csReplyAccount() {
+        cs.topic = 'account';
+        cs.step = 'account';
+        return {
+            html: '<strong>Akun Google, Profil &amp; Privasi:</strong><br>'
+                + '• Login dengan Google bersifat <strong>opsional</strong>. Anda tetap bisa membeli tanpa login.<br>'
+                + '• Dengan login, Anda bisa melihat <strong>riwayat pesanan</strong>, riwayat refund, dan saldo <strong>DOMPETME</strong> di Profil Saya.<br>'
+                + '• Jika pesanan akun login <strong>dipastikan gagal dikirim</strong>, refund otomatis masuk ke DOMPETME.<br>'
+                + '• Data akun disimpan dengan perlindungan di sisi server. Penjelasan lengkap ada di ' + csLink('kebijakan-privasi.html') + '.<br><br>'
+                + 'TOKOME tidak pernah meminta kata sandi Google, PIN, atau OTP.',
+            chips: [
+                { label: 'Refund & DOMPETME', choice: 'refund dan saldo dompetme' },
+                { label: 'Cara isi ulang DOMPETME', choice: 'cara isi ulang dompetme' },
+                ...CS_DONE_CHIPS
+            ]
+        };
+    }
+
+    function csReplyTopupHow() {
+        cs.topic = 'refund';
+        return {
+            html: '<strong>Isi ulang DOMPETME:</strong> login dengan Google, buka <strong>Profil Saya → DOMPETME</strong>, pilih <strong>Isi Ulang</strong>, lalu bayar melalui layanan pembayaran resmi. Nominal Rp10.000 sampai Rp1.000.000 per transaksi, kelipatan Rp1.000. Saldo bertambah setelah pembayaran dikonfirmasi, dan hanya dipakai untuk transaksi di TOKOME (tidak dicairkan ke bank).<br><br>Status isi ulang bisa dicek di chat ini dengan kode <code>TOP-...</code>.',
+            chips: CS_DONE_CHIPS
+        };
+    }
+
+    function csReplySoon() {
+        cs.topic = 'soon';
+        cs.step = 'soon';
+        const list = csUnavailableList();
+        return {
+            html: '<strong>Produk Segera Hadir:</strong> sebagian produk baru di versi 2 bertanda <strong>Segera Hadir</strong> dan belum bisa dibeli, karena nominal dan harga jualnya masih disiapkan. Setelah harga dibuka, produk itu bisa dibeli seperti produk lain.'
+                + (list ? '<br><br>Saat ini belum tersedia: ' + escapeHTML(list) + '.' : '')
+                + '<br><br>Produk bertanda <em>Instan</em> di Game Ponsel, Game PC, Voucher, Aplikasi, Pulsa &amp; Data, dan E-Wallet sudah bisa dibeli. Jika ingin produk tertentu segera dibuka, saya bisa mencatat permintaan itu untuk Admin.',
+            chips: [
+                { label: '📝 Catat permintaan produk', choice: 'saya ingin request produk' },
+                { label: 'Produk apa saja yang tersedia?', choice: 'produk apa saja yang tersedia' },
+                ...CS_DONE_CHIPS
+            ]
+        };
+    }
+
+    function csReplyFindCode() {
+        return {
+            html: '<strong>Di mana melihat kode pesanan:</strong><br>'
+                + '1. Setelah kembali dari halaman pembayaran resmi, kode <code>TKM-...</code> tampil di halaman status pesanan.<br>'
+                + '2. Jika login, buka <strong>Profil Saya → Riwayat Pesanan</strong>. Kode isi ulang <code>TOP-...</code> ada di riwayat DOMPETME.<br>'
+                + '3. Anda juga bisa memakai tombol <strong>Cek Pesanan</strong> di pojok kanan atas.<br><br>'
+                + 'Setelah ketemu, kirim kodenya di chat ini. Jika tetap tidak ada, kita bisa lanjut tanpa kode.',
+            chips: [
+                { label: 'Lanjut tanpa kode', choice: 'lanjut tanpa kode' },
+                CS_TICKET_CHIP
+            ]
+        };
+    }
+
+    function csReplyIdGuide(low) {
+        const p = csFindProduct(low);
+        if (p && ID_TUTORIALS[p.id]) {
+            return {
+                html: '<strong>Cara menemukan ' + escapeHTML(p.idLabel || 'ID') + ' ' + escapeHTML(p.name) + ':</strong><br>' + ID_TUTORIALS[p.id].map((st, i) => (i + 1) + '. ' + escapeHTML(st)).join('<br>'),
+                chips: CS_DONE_CHIPS
+            };
+        }
+        return {
+            html: 'Buka produk yang ingin di-top up, lalu klik panduan <strong>💡 Cara menemukan ID</strong> di jendela top up untuk melihat langkah sesuai produk tersebut. Sebutkan juga nama gamenya jika ingin saya jelaskan di sini.',
+            chips: CS_DONE_CHIPS
+        };
+    }
+
+    function csMoreHelp() {
+        cs.depth++;
+        if (cs.depth >= 2 || cs.step === 'after_lookup' || cs.topic === 'complaint') {
+            csTicketStart('Baik, kita lanjutkan ke Admin agar ada titik temu. Saya bantu susun ringkasannya.');
+            return;
+        }
+        if (cs.topic === 'not_received') {
+            const r = csReplyNotReceivedGuide();
+            csBot(r.html, r.chips);
+            return;
+        }
+        if (cs.topic === 'payment') {
+            const r = csReplyPayment(' kendala pembayaran ');
+            csBot(r.html, r.chips);
+            return;
+        }
+        if (cs.topic === 'wrong_id') {
+            csBot('Mari kita pastikan kondisi pesanannya. Apakah pesanan dengan ID yang salah <strong>belum dibayar</strong>, <strong>sudah dibayar tetapi gagal/tertahan</strong>, atau <strong>sudah terkirim</strong>? Kirim kode <code>TKM-...</code> jika ada.', [
+                { label: 'Belum dibayar', choice: 'pesanan salah id belum dibayar' },
+                { label: 'Sudah dibayar', choice: 'pesanan salah id sudah dibayar' },
+                CS_TICKET_CHIP
+            ]);
+            return;
+        }
+        if (cs.topic === 'refund') {
+            csBot('Bagian refund mana yang masih belum selesai? Jika sudah dicek tetapi belum sesuai, kita bisa minta Admin meninjau.', [
+                { label: 'Refund belum masuk', choice: 'refund saya belum masuk' },
+                { label: 'Ingin ke rekening', choice: 'saya mau refund dicairkan ke rekening' },
+                CS_TICKET_CHIP
+            ]);
+            return;
+        }
+        csBot('Tentu. Pilih bagian yang masih mengganjal, atau ceritakan langsung. Jika perlu keputusan Admin, kita susun ringkasan penyelesaian.', [
+            ...CS_HOME_CHIPS
+        ]);
+    }
+
+    function csReplyFor(text) {
+        const low = ' ' + text.toLowerCase() + ' ';
+        const has = (...words) => words.some(w => low.includes(w));
         const prod = csFindProduct(low);
+
+        if (has('sudah terbantu', 'terima kasih', 'makasih', 'thanks', 'sudah selesai', 'sudah jelas')) {
+            cs.resolved = true;
+            cs.step = 'closed';
+            return { html: 'Senang bisa membantu. Terima kasih sudah menghubungi TOKOME. Jika nanti ada kendala lain, tekan <strong>Reset Chat</strong> atau langsung tulis pertanyaan baru.', chips: [{ label: 'Mulai topik lain', choice: 'halo' }] };
+        }
+        if (has('masih butuh bantuan', 'belum selesai', 'belum terbantu', 'belum membantu')) {
+            return { defer: 'more' };
+        }
+        if (has('ubah data ringkasan')) {
+            cs.ticketDraft = { orderCode: '', productTarget: '', issueSummary: '', expectedResolution: '' };
+            cs.ticketStatusNote = '';
+            return { defer: 'ticket' };
+        }
+        if (has('cari titik temu', 'buat ringkasan', 'hubungi admin', 'belum selesai / hubungi admin', 'bicara dengan admin', ' customer service')) {
+            return { defer: 'ticket' };
+        }
+        if (has('di mana melihat kode', 'dimana melihat kode', 'lihat kode pesanan', 'kode pesanan saya dimana', 'di mana kode')) {
+            return csReplyFindCode();
+        }
+        if (has('lanjut tanpa kode')) {
+            if (cs.topic === 'not_received' || !cs.topic) return csReplyNotReceivedGuide();
+            return { defer: 'ticket' };
+        }
+        if (has('catat permintaan', 'request produk', 'minta produk', 'tambah produk', 'tambahkan produk')) {
+            cs.topic = 'soon';
+            if (prod) cs.productRequest = prod.name;
+            if (!cs.productRequest) cs.productRequest = text.slice(0, 120);
+            cs.ticketDraft.issueSummary = 'Permintaan produk: ' + cs.productRequest;
+            cs.ticketDraft.productTarget = cs.productRequest;
+            cs.ticketDraft.expectedResolution = 'Mohon produk ini dibuka untuk dijual';
+            if (!cs.ticketDraft.orderCode) cs.ticketDraft.orderCode = 'Tidak terkait pesanan';
+            return { defer: 'ticket', intro: 'Baik, permintaan produk <strong>' + escapeHTML(cs.productRequest) + '</strong> saya catat untuk Admin.' };
+        }
+        if (has('produk apa saja yang tersedia', 'produk yang tersedia')) {
+            const cats = ['Game Ponsel', 'Game PC', 'Voucher', 'Aplikasi', 'Pulsa & Data', 'E-Wallet'];
+            return { html: 'Kategori di TOKOME: <strong>' + cats.join('</strong>, <strong>') + '</strong>. Produk bertanda <em>Instan</em> bisa langsung dibeli. Produk bertanda <em>Segera</em> belum bisa dibeli sampai harganya dibuka.', chips: CS_DONE_CHIPS };
+        }
+
+        // Complaint / accusation first so angry wording is de-escalated.
+        if (has('penipu', 'penipuan', 'tipu', 'nipu', 'scam', 'kecewa', 'marah', 'bohong', 'kesal', 'parah banget', 'tidak puas', 'komplain')) {
+            if (has('ganda', 'dobel', 'dua kali', '2 kali')) {
+                cs.lastIssue = text.slice(0, 300);
+                const r = csReplyPayment(low);
+                r.html = 'Kami mengerti ini bikin khawatir, apalagi jika Anda merasa membayar lebih dari sekali. Kami tidak akan berdebat; kita cocokkan catatannya bersama.<br><br>' + r.html;
+                return r;
+            }
+            cs.lastIssue = text.slice(0, 300);
+            return csReplyComplaint();
+        }
+        if (has('dicairkan', 'ke rekening', 'tarik saldo', 'cairkan', 'refund tunai', 'kembali ke bank')) {
+            return csReplyCashRefund();
+        }
+        if (has('salah id', 'id salah', 'salah masuk', 'salah input', 'keliru', 'salah nomor', 'salah akun', 'salah user', 'salah zone', 'salah server')) {
+            if (has('belum dibayar', 'belum bayar')) {
+                cs.topic = 'wrong_id';
+                return { html: 'Jika pesanan <strong>belum dibayar</strong>, masih aman. Jangan selesaikan pembayaran pesanan dengan ID yang salah. Buat pesanan baru, masukkan ID yang benar, lalu bayar pesanan yang baru. Pesanan lama yang tidak dibayar akan kedaluwarsa dan tidak diproses.', chips: [{ label: 'Cara menemukan ID', choice: 'cara menemukan id' }, ...CS_DONE_CHIPS] };
+            }
+            if (has('sudah dibayar', 'sudah bayar', 'terlanjur')) {
+                cs.topic = 'wrong_id';
+                return { html: 'Jika sudah dibayar, kirim kode <code>TKM-...</code> agar saya cek apakah produk <strong>sudah terkirim</strong>, <strong>masih diproses</strong>, atau <strong>gagal</strong>.<br><br>Jika pengiriman gagal, dana dikembalikan sesuai kebijakan. Jika sudah terkirim ke ID yang dimasukkan, produk digital tidak dapat ditarik kembali. Kita tetap bisa melihat catatan pengirimannya bersama agar jelas.', chips: [CS_TICKET_CHIP, ...CS_DONE_CHIPS] };
+            }
+            cs.lastIssue = text.slice(0, 300);
+            return csReplyWrongId();
+        }
+        if (has('bayar dua kali', 'membayar dua kali', 'bayar ganda', 'pembayaran ganda', 'dobel', 'dua kali bayar')) {
+            return csReplyPaymentBranch('double');
+        }
+        if (has('kedaluwarsa tapi', 'expired tapi', 'saldo terpotong', 'saldo saya terpotong', 'sudah bayar tapi status belum berubah', 'sudah membayar tapi')) {
+            return csReplyPaymentBranch('cut');
+        }
+        if (has('pembayaran qris', 'belum selesai bayar', 'belum selesai membayar')) {
+            return csReplyPaymentBranch('pending');
+        }
+        if (has('refund saya belum masuk', 'refund belum masuk')) {
+            cs.topic = 'refund';
+            return {
+                html: 'Mari kita cek. Refund otomatis ke DOMPETME hanya diberikan jika pengiriman <strong>dipastikan gagal</strong> dan pesanan milik akun yang login. Pesanan yang masih <em>Sedang Diproses</em> atau <em>Perlu Bantuan</em> diperiksa dulu karena produk masih mungkin terkirim.<br><br>Kirim kode <code>TKM-...</code> untuk saya cek. Jika Anda login, saya juga melihat status refund pesanan itu. Jika Anda membeli sebagai tamu, refund ditangani manual oleh Admin.',
+                chips: [CS_TICKET_CHIP, ...CS_DONE_CHIPS]
+            };
+        }
+        if (has('pakai saldo dompetme untuk produk lain', 'produk lain')) {
+            return { html: 'Baik. Saldo DOMPETME bisa dipakai saat checkout produk lain di TOKOME, selama Anda login dan saldo mencukupi. Pilih produk bertanda <em>Instan</em>, lalu pada pilihan pembayaran gunakan <strong>DOMPETME</strong> jika tersedia.', chips: CS_DONE_CHIPS };
+        }
+        if (has('cara isi ulang dompetme', 'isi ulang dompetme', 'top up dompetme', 'topup dompetme')) {
+            return csReplyTopupHow();
+        }
+        if (has('refund', 'kembalikan dana', 'pengembalian', 'uang kembali', 'dana kembali', 'dompetme')) {
+            return csReplyRefund(low);
+        }
+        if (has('produk terkirim tapi belum terlihat', 'masih belum terlihat', 'belum terlihat')) {
+            cs.topic = 'not_received';
+            return {
+                html: 'Jika status sudah <strong>Produk Terkirim</strong> tetapi belum terlihat:<br>1. Relog ke game atau aplikasi.<br>2. Cek kotak surat, hadiah, atau riwayat transaksi di dalamnya.<br>3. Pastikan akun yang dibuka memakai ID yang sama dengan pesanan.<br><br>Jika masih belum terlihat, buat ringkasan untuk Admin dan sebutkan ID tujuan agar catatan pengiriman dicocokkan.',
+                chips: [CS_TICKET_CHIP, { label: 'Ternyata ID tujuan salah', choice: 'saya salah masukin user id' }, ...CS_DONE_CHIPS]
+            };
+        }
+        if (has('lebih dari 30 menit', 'masih diproses lebih')) {
+            cs.topic = 'not_received';
+            cs.lastIssue = cs.lastIssue || 'Pesanan masih diproses lebih dari 30 menit.';
+            return { html: 'Jika pesanan sudah lunas tetapi masih <strong>Sedang Diproses</strong> lebih dari sekitar 30 menit, wajar untuk minta diperiksa. Dana Anda aman. Saya bantu siapkan ringkasan agar Admin mengecek antrean pemrosesan pesanan.', chips: [CS_TICKET_CHIP, ...CS_DONE_CHIPS] };
+        }
+        if (has('status pesanan perlu bantuan', 'perlu bantuan')) {
+            cs.topic = 'not_received';
+            return { html: 'Status <strong>Perlu Bantuan</strong> berarti pesanan perlu diperiksa, dan <strong>belum tentu gagal</strong>. Dana Anda aman. Untuk pembeli tamu, penyelesaian dilakukan manual oleh Admin. Saya bantu buatkan ringkasannya.', chips: [CS_TICKET_CHIP, ...CS_DONE_CHIPS] };
+        }
+        if (has('status masih menunggu pembayaran')) {
+            return csReplyPaymentBranch('pending');
+        }
+        if (has('sudah bayar masih diproses')) {
+            return { html: 'Jika pembayaran sudah diterima dan status <strong>Sedang Diproses</strong>, pesanan berada di antrean pengiriman otomatis. Biasanya selesai dalam beberapa detik sampai beberapa menit. Tunggu sebentar lalu kirim ulang kode <code>TKM-...</code> untuk cek lagi. Jika lebih dari sekitar 30 menit, kita eskalasi ke Admin.', chips: [{ label: 'Sudah lebih dari 30 menit', choice: 'pesanan masih diproses lebih dari 30 menit' }, ...CS_DONE_CHIPS] };
+        }
+        if (has('belum masuk', 'belum diterima', 'tidak masuk', 'belum dapat', 'belum dapet', 'belum sampai', 'lama sekali', ' kok lama', 'belum dikirim')) {
+            cs.lastIssue = text.slice(0, 300);
+            return csReplyNotReceived(low, prod);
+        }
+        if (has('kendala pembayaran', 'gagal bayar', 'pembayaran gagal', 'masalah bayar', 'kendala bayar')) {
+            return csReplyPayment(low);
+        }
+        if (has('segera hadir', 'belum tersedia', 'tidak tersedia', 'coming soon', 'tidak bisa dibeli', 'produk belum')) {
+            return csReplySoon();
+        }
+        if (has('login', 'google', 'profil', 'privasi', 'akun saya', 'data saya')) {
+            return csReplyAccount();
+        }
+        if (has('id saya', 'user id', 'cari id', 'lihat id', 'temukan id', 'zone id', 'cara menemukan id')) {
+            return csReplyIdGuide(low);
+        }
+        if (has('metode', 'qris', 'virtual account', ' va ', 'kartu', 'visa', 'mastercard', 'cara bayar')) {
+            return csReplyMethods();
+        }
+        if (has('cek pesanan', 'cek status', 'status pesanan', 'lacak', 'kode pesanan')) {
+            cs.topic = cs.topic || 'lookup';
+            cs.step = 'ask_code';
+            return {
+                html: 'Silakan kirim <strong>Kode Pesanan</strong> <code>TKM-...</code> atau kode isi ulang <code>TOP-...</code> di chat ini. Saya cek statusnya langsung dan jelaskan langkah berikutnya.<div class="cs-actions">' + CS_TRACK_BTN + '</div>',
+                chips: [{ label: 'Di mana melihat kode?', choice: 'di mana melihat kode pesanan' }]
+            };
+        }
         if (prod && has('harga', 'berapa', 'ada ', 'tersedia', 'top', 'beli', 'jual', 'bisa')) {
             return csProductReply(prod);
         }
         if (has('harga', 'murah', 'promo', 'diskon')) {
-            return 'Harga setiap paket tertera di jendela top up setelah Anda memilih produk, dan harga "Mulai ..." tampil di kartu produk. Total yang harus dibayar adalah nominal yang tampil sebelum lanjut ke iPaymu.';
+            return { html: 'Harga setiap paket tertera di jendela top up setelah Anda memilih produk, dan harga "Mulai ..." tampil di kartu produk. Total yang harus dibayar adalah nominal yang tampil sebelum lanjut ke pembayaran. Produk <strong>Segera Hadir</strong> belum punya harga jual sehingga belum bisa dibeli.', chips: CS_DONE_CHIPS };
         }
         if (has('cara', 'top-up', 'top up', 'topup', 'gimana', 'bagaimana', 'langkah', 'beli', 'pesan')) {
-            return '<strong>Cara Top Up:</strong><br>1. Pilih produk bertanda <em>Instan</em> di katalog, atau klik banner game di bagian atas.<br>2. Masukkan ID / nomor tujuan (lihat panduan <em>Cara menemukan ID</em>).<br>3. Pilih nominal / paket.<br>4. Klik <strong>Lanjut ke Pembayaran</strong> dan selesaikan pembayaran di halaman iPaymu.<br>5. Setelah kembali ke TOKOME, status pesanan tampil otomatis dan bisa dicek lagi lewat <strong>Cek Pesanan</strong>.';
+            return csReplyHowTo();
         }
-        if (has('halo', 'hai', 'hello', ' hi ', 'pagi', 'siang', 'sore', 'malam', 'assalam')) {
-            return 'Halo! Saya Asisten AI TOKOME (otomatis). Silakan pilih topik cepat di bawah atau ketik pertanyaan, misalnya <em>cara top up</em>, <em>cek pesanan</em>, <em>metode pembayaran</em>, atau nama game yang ingin di-top up.';
+        if (has('admin', 'manusia', 'operator')) {
+            return { defer: 'ticket' };
+        }
+        if (has('halo', 'hai', 'hello', ' hi ', 'pagi', 'siang', 'sore', 'malam', 'assalam', 'mulai topik')) {
+            cs.step = 'home';
+            return { html: CS_GREETING, chips: CS_HOME_CHIPS };
         }
         if (has('jam', 'buka', 'operasional', '24 jam')) {
-            return 'Website TOKOME dan Asisten AI ini aktif 24 jam. ' + csAdminHoursNote();
+            return { html: 'Website TOKOME dan Asisten CS ini aktif 24 jam. ' + csAdminHoursNote() + ' Detail kontak ada di ' + csLink('kontak.html') + '.', chips: CS_DONE_CHIPS };
         }
-        if (has('aman', 'terpercaya', 'penipu', 'resmi')) {
-            return 'Pembayaran di TOKOME diproses melalui halaman aman <strong>iPaymu</strong>. Jangan bagikan kata sandi, PIN, atau kode OTP kepada siapa pun. Status pesanan selalu bisa dicek dengan kode <code>TKM-...</code>.' + CS_TRACK_BTN;
+        if (has('aman', 'terpercaya', 'resmi')) {
+            return { html: 'Pembayaran di TOKOME diproses melalui halaman pembayaran resmi yang aman. Jangan bagikan kata sandi, PIN, atau kode OTP kepada siapa pun. Status pesanan bisa dicek dengan kode <code>TKM-...</code> langsung di chat ini. Lihat juga ' + csLink('faq.html') + '.', chips: CS_DONE_CHIPS };
         }
         if (prod) return csProductReply(prod);
-        return 'Maaf, saya belum memahami pertanyaan itu. Saya Asisten AI otomatis dan bisa membantu soal <strong>cara top up</strong>, <strong>cek pesanan</strong>, <strong>metode pembayaran</strong>, <strong>produk belum tersedia</strong>, dan <strong>kendala pembayaran</strong>. Silakan pilih topik cepat di bawah atau tulis ulang pertanyaan Anda.';
+
+        return {
+            html: 'Saya ingin membantu dengan tepat. Bisa pilih salah satu topik, atau kirim kode <code>TKM-...</code> / <code>TOP-...</code> jika terkait pesanan. Anda juga bisa menulis kendala dengan kalimat sendiri.',
+            chips: CS_HOME_CHIPS
+        };
     }
 
-    function handleCSMessage(rawText) {
-        const text = sanitizeInput(rawText);
+    function csDispatch(text) {
+        const codes = csExtractCodes(text);
+        const low = ' ' + text.toLowerCase() + ' ';
+
+        if (cs.step && cs.step.indexOf('ticket_') === 0 && cs.step !== 'ticket_done') {
+            if (codes.full) {
+                csHandleCode(codes.full, codes.full.startsWith('TOP-') ? 'topup' : 'order');
+                return;
+            }
+            if (csTicketInput(text, low)) return;
+        }
+
+        if (codes.full) {
+            if (!cs.lastIssue && text.replace(codes.full, '').trim().length > 3) cs.lastIssue = text.slice(0, 300);
+            csHandleCode(codes.full, codes.full.startsWith('TOP-') ? 'topup' : 'order');
+            return;
+        }
+        if (codes.partial && /^(TKM|TOP)/.test(codes.partial.replace(/\s/g, ''))) {
+            csBot('Kode <code>' + escapeHTML(codes.partial) + '</code> belum lengkap. Kode pesanan berbentuk <code>TKM-</code> diikuti 16 karakter (angka dan huruf A–F), dan kode isi ulang <code>TOP-</code> diikuti 16 karakter. Salin kode lengkapnya lalu kirim lagi di sini.', [
+                { label: 'Di mana melihat kode?', choice: 'di mana melihat kode pesanan' }
+            ]);
+            return;
+        }
+
+        const reply = csReplyFor(text);
+        if (reply && reply.defer === 'ticket') {
+            csTicketStart(reply.intro);
+            return;
+        }
+        if (reply && reply.defer === 'more') {
+            csMoreHelp();
+            return;
+        }
+        csBot(reply.html, reply.chips);
+    }
+
+
+    function csCopyTicket(btn) {
+        const text = csTicketText();
+        const done = () => {
+            if (!btn) return;
+            const prev = btn.getAttribute('data-label') || btn.textContent;
+            btn.setAttribute('data-label', prev);
+            btn.textContent = 'Tersalin!';
+            btn.classList.add('is-copied');
+            setTimeout(() => {
+                btn.textContent = btn.getAttribute('data-label') || '📋 Salin Ringkasan';
+                btn.classList.remove('is-copied');
+            }, 1800);
+        };
+        const fallback = () => {
+            const ta = document.createElement('textarea');
+            ta.value = text;
+            ta.setAttribute('readonly', '');
+            ta.style.position = 'fixed';
+            ta.style.left = '-9999px';
+            document.body.appendChild(ta);
+            ta.select();
+            try { document.execCommand('copy'); done(); } catch (_) {}
+            ta.remove();
+        };
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(text).then(done).catch(fallback);
+        } else {
+            fallback();
+        }
+    }
+
+    function handleCSMessage(rawText, opts) {
+        const text = sanitizeInput(rawText).slice(0, 500);
         if (!text) return;
         appendChat('user', escapeHTML(text));
-        const low = ' ' + text.toLowerCase() + ' ';
-        setTimeout(() => appendChat('bot', csReplyFor(low)), 300);
+        const seq = cs.seq;
+        const delay = opts && opts.immediate ? 0 : 220;
+        setTimeout(() => {
+            if (seq !== cs.seq) return;
+            csDispatch(text);
+        }, delay);
     }
 
     // === GAME PROMO BANNERS ===
@@ -1487,7 +2481,7 @@
         }
         const btn = document.getElementById('topup-submit');
         topupState.busy = true;
-        if (btn) { btn.disabled = true; btn.textContent = 'Menghubungkan ke iPaymu...'; }
+        if (btn) { btn.disabled = true; btn.textContent = 'Menghubungkan ke layanan pembayaran...'; }
         topupSetMessage('');
         try {
             const { res, data } = await accountFetch('api/topup_create.php', {
@@ -1555,14 +2549,14 @@
         if (!account.loaded) await loadAccount();
         let body;
         if (!account.loggedIn) {
-            body = '<p class="text-xs text-slate-200 leading-relaxed">Silakan masuk dengan Google untuk melihat status isi ulang <strong class="font-mono text-white break-all">' + escapeHtml(id) + '</strong>. Saldo bertambah otomatis setelah iPaymu mengonfirmasi pembayaran lunas.</p>';
+            body = '<p class="text-xs text-slate-200 leading-relaxed">Silakan masuk dengan Google untuk melihat status isi ulang <strong class="font-mono text-white break-all">' + escapeHtml(id) + '</strong>. Saldo bertambah otomatis setelah pembayaran dikonfirmasi lunas oleh layanan pembayaran resmi.</p>';
         } else {
             try {
                 const { res, data } = await accountFetch('api/topup_status.php?topup_id=' + encodeURIComponent(id));
                 if (!res.ok || !data || !data.id) throw new Error((data && data.error) || 'Status isi ulang tidak dapat dicek.');
                 const meta = {
-                    paid: ['border-emerald-500/40 bg-emerald-500/10', '✅', 'Isi Ulang Berhasil', 'Pembayaran lunas dikonfirmasi iPaymu dan saldo DOMPETME sudah bertambah.'],
-                    pending: ['border-amber-500/40 bg-amber-500/10', '⏳', 'Menunggu Pembayaran', 'Saldo akan bertambah otomatis setelah iPaymu mengonfirmasi pembayaran lunas. Jika Anda sudah membayar, tunggu sebentar lalu tekan Cek Ulang.'],
+                    paid: ['border-emerald-500/40 bg-emerald-500/10', '✅', 'Isi Ulang Berhasil', 'Pembayaran lunas telah dikonfirmasi dan saldo DOMPETME sudah bertambah.'],
+                    pending: ['border-amber-500/40 bg-amber-500/10', '⏳', 'Menunggu Pembayaran', 'Saldo akan bertambah otomatis setelah pembayaran dikonfirmasi lunas. Jika Anda sudah membayar, tunggu sebentar lalu tekan Cek Ulang.'],
                     failed: ['border-rose-500/40 bg-rose-500/10', '✕', 'Isi Ulang Gagal / Kedaluwarsa', 'Pembayaran tidak selesai, sehingga saldo DOMPETME tidak bertambah. Anda bisa membuat isi ulang baru dari Profil Saya.'],
                     review: ['border-amber-500/40 bg-amber-500/10', '⚠️', 'Dibayar · Perlu Bantuan', 'Pembayaran diterima tetapi saldo belum tercatat. Silakan hubungi Contact Us.']
                 }[data.status] || ['border-slate-700', '•', data.label, ''];
@@ -1636,7 +2630,7 @@
             }
             document.getElementById('pay-option-dompetme')?.classList.toggle('is-disabled', !enough);
             if (warn) {
-                warn.textContent = enough ? '' : 'Saldo DOMPETME tidak cukup untuk nominal ini. Silakan bayar dengan iPaymu.';
+                warn.textContent = enough ? '' : 'Saldo DOMPETME tidak cukup untuk nominal ini. Silakan bayar melalui layanan pembayaran resmi.';
                 warn.classList.toggle('hidden', enough);
             }
         }
@@ -1729,8 +2723,14 @@
         if (csBadge) {
             csBadge.textContent = 'Asisten otomatis • Aktif 24 jam';
         }
-        document.getElementById('cs-toggle')?.addEventListener('click', () => csWindow?.classList.toggle('hidden-chat'));
+        document.getElementById('cs-toggle')?.addEventListener('click', () => {
+            if (!csWindow) return;
+            if (csWindow.classList.contains('hidden-chat')) openCSChat();
+            else csWindow.classList.add('hidden-chat');
+        });
+        csShowGreeting();
         document.getElementById('cs-close')?.addEventListener('click', () => csWindow?.classList.add('hidden-chat'));
+        document.getElementById('cs-reset')?.addEventListener('click', () => csResetChat());
         document.getElementById('cs-form')?.addEventListener('submit', (e) => {
             e.preventDefault();
             const inp = document.getElementById('cs-input');
@@ -1740,12 +2740,19 @@
         document.querySelectorAll('.cs-quick').forEach(btn => {
             btn.addEventListener('click', () => handleCSMessage(btn.dataset.quick || btn.textContent));
         });
+        document.getElementById('cs-messages')?.addEventListener('click', (e) => {
+            const chip = e.target.closest('[data-cs-choice]');
+            if (!chip) return;
+            handleCSMessage(chip.dataset.csChoice || chip.textContent);
+        });
 
         // Action buttons inside bot replies (delegated)
         document.getElementById('cs-messages')?.addEventListener('click', (e) => {
             const act = e.target.closest('[data-cs-action]');
             if (!act) return;
-            if (act.dataset.csAction === 'track') {
+            if (act.dataset.csAction === 'copy-ticket') {
+                csCopyTicket(act);
+            } else if (act.dataset.csAction === 'track') {
                 csWindow?.classList.add('hidden-chat');
                 openTrackModal();
             } else if (act.dataset.csAction === 'product') {
@@ -1814,5 +2821,91 @@
         // Footer "Contact Us" opens the existing CS AI chat
         document.getElementById('footer-contact-us')?.addEventListener('click', openCSChat);
         document.getElementById('footer-track')?.addEventListener('click', openTrackModal);
+
+        // Tautan dari halaman informasi: index.html#cs membuka chat CS, index.html#cek-pesanan membuka Cek Pesanan.
+        openFromHash();
+        window.addEventListener('hashchange', openFromHash);
+
+        initBackToTop();
     });
+
+
+    // Tombol "Kembali ke Atas": muncul setelah bagian atas kategori melewati header,
+    // hilang saat kembali ke/di atas bagian atas kategori, dan disembunyikan saat chat CS terbuka.
+    function initBackToTop() {
+        const btn = document.getElementById('back-to-top');
+        if (!btn) return;
+        const categoryNav = document.querySelector('nav[aria-label="Kategori Produk"]');
+        const header = document.querySelector('header');
+        const csWindow = document.getElementById('cs-window');
+        const reduceMotion = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+        const FALLBACK_THRESHOLD = 480;
+        let ticking = false;
+
+        function headerHeight() {
+            if (!header) return 64;
+            const h = header.getBoundingClientRect().height;
+            return h > 0 ? h : 64;
+        }
+
+        function pastCategoryTop() {
+            if (categoryNav && categoryNav.getClientRects().length > 0) {
+                // Posisi bagian atas kategori relatif terhadap bagian bawah header yang menempel.
+                return categoryNav.getBoundingClientRect().top < headerHeight() - 1;
+            }
+            return (window.scrollY || window.pageYOffset || 0) > FALLBACK_THRESHOLD;
+        }
+
+        function chatOpen() {
+            return !!(csWindow && !csWindow.classList.contains('hidden-chat'));
+        }
+
+        function update() {
+            ticking = false;
+            const show = pastCategoryTop() && !chatOpen();
+            btn.classList.toggle('is-visible', show);
+            btn.setAttribute('aria-hidden', show ? 'false' : 'true');
+            if (!show && document.activeElement === btn) btn.blur();
+            btn.tabIndex = show ? 0 : -1;
+        }
+
+        function schedule() {
+            if (ticking) return;
+            ticking = true;
+            window.requestAnimationFrame(update);
+        }
+
+        btn.addEventListener('click', () => {
+            const smooth = !(reduceMotion && reduceMotion.matches);
+            try {
+                window.scrollTo({ top: 0, left: 0, behavior: smooth ? 'smooth' : 'auto' });
+            } catch (e) {
+                window.scrollTo(0, 0);
+            }
+            schedule();
+        });
+
+        window.addEventListener('scroll', schedule, { passive: true });
+        window.addEventListener('resize', schedule);
+        window.addEventListener('pageshow', schedule);
+        window.addEventListener('load', schedule);
+        if (csWindow && window.MutationObserver) {
+            new MutationObserver(schedule).observe(csWindow, { attributes: true, attributeFilter: ['class'] });
+        }
+        // Perubahan tampilan katalog (mis. pencarian/kategori) dapat menggeser posisi kategori.
+        const catalog = document.getElementById('catalog-sections');
+        if (catalog && window.MutationObserver) {
+            new MutationObserver(schedule).observe(catalog, { childList: true, subtree: true });
+        }
+        update();
+    }
+
+    function openFromHash() {
+        const hash = (location.hash || '').toLowerCase();
+        if (hash === '#cs') {
+            openCSChat();
+        } else if (hash === '#cek-pesanan') {
+            openTrackModal();
+        }
+    }
 })();
