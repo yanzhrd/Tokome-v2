@@ -38,7 +38,7 @@ tokome_require_payment_config();
 
 $id = 'TOP-' . strtoupper(bin2hex(random_bytes(8)));
 $siteUrl = rtrim($cfg['site_url'], '/');
-$returnUrl = $siteUrl . '/index.html?topup_id=' . rawurlencode($id);
+$returnUrl = $siteUrl . '/?topup_id=' . rawurlencode($id);
 
 $dir = topup_dir();
 if (!is_dir($dir) && !@mkdir($dir, 0700, true) && !is_dir($dir)) {

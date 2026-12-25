@@ -58,7 +58,7 @@ $id = 'TKM-' . strtoupper(bin2hex(random_bytes(8)));
 $productName = (string) ($products[$pid]['name'] ?? $pid);
 $itemName = safe_substr($productName . ' - ' . $item, 50);
 $siteUrl = rtrim($cfg['site_url'], '/');
-$returnUrl = $siteUrl . '/index.html?order_id=' . rawurlencode($id);
+$returnUrl = $siteUrl . '/?order_id=' . rawurlencode($id);
 
 // ------------------------------------------------------------------
 // Pembayaran dengan saldo DOMPETME (hanya pengguna login, hanya bila saldo cukup penuh)
