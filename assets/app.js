@@ -862,11 +862,11 @@
 
     // Hanya halaman informasi internal yang boleh ditautkan dari chat.
     const CS_PAGES = {
-        'faq.html': 'FAQ',
-        'kebijakan-refund.html': 'Kebijakan Refund',
-        'syarat-ketentuan.html': 'Syarat & Ketentuan',
-        'kebijakan-privasi.html': 'Kebijakan Privasi',
-        'kontak.html': 'Halaman Kontak'
+        '/faq': 'FAQ',
+        '/kebijakan-refund': 'Kebijakan Refund',
+        '/syarat-ketentuan': 'Syarat & Ketentuan',
+        '/kebijakan-privasi': 'Kebijakan Privasi',
+        '/kontak': 'Halaman Kontak'
     };
     function csLink(page) {
         if (!Object.prototype.hasOwnProperty.call(CS_PAGES, page)) return '';
@@ -1226,7 +1226,7 @@
 
         if (refund === 'credited') {
             return {
-                html: card + 'Pengiriman pesanan ini <strong>dipastikan gagal</strong>, dan dananya <strong>sudah dikembalikan ke saldo DOMPETME</strong> akun Anda. Cek di <strong>Profil Saya → tab DOMPETME / Mutasi DOMPETME</strong>. Saldo itu bisa langsung dipakai untuk pesanan berikutnya di TOKOME.<br><br>Sesuai ' + csLink('kebijakan-refund.html') + ', saldo DOMPETME digunakan untuk transaksi di TOKOME dan tidak dicairkan ke rekening bank.',
+                html: card + 'Pengiriman pesanan ini <strong>dipastikan gagal</strong>, dan dananya <strong>sudah dikembalikan ke saldo DOMPETME</strong> akun Anda. Cek di <strong>Profil Saya → tab DOMPETME / Mutasi DOMPETME</strong>. Saldo itu bisa langsung dipakai untuk pesanan berikutnya di TOKOME.<br><br>Sesuai ' + csLink('/kebijakan-refund') + ', saldo DOMPETME digunakan untuk transaksi di TOKOME dan tidak dicairkan ke rekening bank.',
                 chips: [{ label: 'Bisa dicairkan ke rekening?', choice: 'saya mau refund dicairkan ke rekening' }, ...CS_DONE_CHIPS],
                 note: 'Pengiriman gagal, dana sudah dikembalikan ke DOMPETME.'
             };
@@ -1387,9 +1387,9 @@
             + '<p class="cs-ticket-note"><strong>Untuk pembeli:</strong> simpan kode pesanan dan bukti pembayaran. <strong>Untuk penjual:</strong> cocokkan catatan pembayaran dan pengiriman, lalu sampaikan hasilnya agar tercapai kesepakatan yang adil.</p>'
             + '<div class="cs-ticket-actions">'
             + '<button type="button" class="cs-action cs-copy" data-cs-action="copy-ticket">📋 Salin Ringkasan</button>'
-            + '<a class="cs-action" href="kontak.html">Buka Halaman Kontak</a>'
+            + '<a class="cs-action" href="/kontak">Buka Halaman Kontak</a>'
             + '</div></div>'
-            + '<br>Salin ringkasan ini, lalu buka ' + csLink('kontak.html') + ' untuk melihat saluran CS yang tersedia. ' + csAdminHoursNote()
+            + '<br>Salin ringkasan ini, lalu buka ' + csLink('/kontak') + ' untuk melihat saluran CS yang tersedia. ' + csAdminHoursNote()
             + ' Jangan pernah mengirim kata sandi, PIN, atau kode OTP.';
         csBot(html, [
             { label: '✅ Sudah Terbantu', choice: 'sudah terbantu', tone: 'ok' },
@@ -1500,7 +1500,7 @@
             cs.lastIssue = cs.lastIssue || 'Pembayaran ganda.';
             return {
                 html: '<strong>Pembayaran ganda:</strong> pembayaran TOKOME diverifikasi melalui layanan pembayaran resmi. Jika satu pesanan terbayar dua kali, kelebihannya diperiksa dari catatan pembayaran dan bukti pembayaran.<br><br>'
-                    + 'Sesuai ' + csLink('kebijakan-refund.html') + ', jangan membayar ulang sebelum mengecek status. Jika pembayaran ganda terbukti, kelebihannya dikembalikan sesuai kesepakatan: ke saldo DOMPETME untuk pengguna login, atau melalui metode yang disepakati untuk pembeli tamu.<br><br>'
+                    + 'Sesuai ' + csLink('/kebijakan-refund') + ', jangan membayar ulang sebelum mengecek status. Jika pembayaran ganda terbukti, kelebihannya dikembalikan sesuai kesepakatan: ke saldo DOMPETME untuk pengguna login, atau melalui metode yang disepakati untuk pembeli tamu.<br><br>'
                     + '<strong>Siapkan:</strong> kode pesanan, waktu pembayaran, nominal, metode pembayaran, dan bukti kedua pembayaran. Saya bisa menyusunnya menjadi ringkasan untuk Admin agar ada titik temu yang adil.',
                 chips: [CS_TICKET_CHIP, { label: 'Cek status pesanan dulu', choice: 'cek pesanan' }, ...CS_DONE_CHIPS]
             };
@@ -1537,7 +1537,7 @@
         const cash = low.includes('rekening') || low.includes('cair') || low.includes('tunai') || low.includes('bank') || low.includes('tarik');
         if (cash) return csReplyCashRefund();
         return {
-            html: '<strong>Refund &amp; saldo DOMPETME</strong>, sesuai ' + csLink('kebijakan-refund.html') + ':<br>'
+            html: '<strong>Refund &amp; saldo DOMPETME</strong>, sesuai ' + csLink('/kebijakan-refund') + ':<br>'
                 + '• Jika pembayaran sudah diterima tetapi pengiriman <strong>dipastikan gagal</strong>, dana dikembalikan.<br>'
                 + '• Pengguna yang <strong>login dengan Google</strong>: refund otomatis masuk ke <strong>DOMPETME</strong>. Cek di <strong>Profil Saya → tab Refund</strong> atau <strong>Mutasi DOMPETME</strong>.<br>'
                 + '• Pembeli <strong>tamu</strong>: refund tidak masuk DOMPETME. Hubungi CS dengan kode pesanan dan bukti pembayaran agar ditangani manual.<br>'
@@ -1558,7 +1558,7 @@
         cs.step = 'cash_refund';
         return {
             html: 'Saya mengerti Anda ingin dananya kembali ke rekening atau e-wallet, dan itu wajar untuk ditanyakan. Saya sampaikan dengan jelas dan tetap mencari jalan tengah.<br><br>'
-                + 'Sesuai ' + csLink('kebijakan-refund.html') + ', refund pesanan pengguna login yang gagal dikirim masuk ke <strong>saldo DOMPETME</strong>. Saldo ini bisa langsung dipakai untuk transaksi berikutnya di TOKOME, tetapi <strong>tidak dapat dicairkan</strong> ke rekening bank atau e-wallet.<br><br>'
+                + 'Sesuai ' + csLink('/kebijakan-refund') + ', refund pesanan pengguna login yang gagal dikirim masuk ke <strong>saldo DOMPETME</strong>. Saldo ini bisa langsung dipakai untuk transaksi berikutnya di TOKOME, tetapi <strong>tidak dapat dicairkan</strong> ke rekening bank atau e-wallet.<br><br>'
                 + '<strong>Jalan tengah yang bisa kita ambil:</strong><br>'
                 + '• Gunakan saldo DOMPETME untuk produk lain yang memang Anda butuhkan, misalnya game lain, pulsa, atau voucher.<br>'
                 + '• Jika kasusnya khusus, seperti <strong>pembayaran ganda</strong> atau pembayaran yang dikembalikan layanan pembayaran resmi ke metode asal, Admin dapat meninjau dan mencari kesepakatan.<br><br>'
@@ -1579,7 +1579,7 @@
         return {
             html: 'Tidak apa-apa, kesalahan input bisa terjadi dan kita cek dengan tenang. Hasilnya tergantung sudah sampai mana pesanannya:<br><br>'
                 + '• <strong>Belum dibayar:</strong> masih bisa diselamatkan. Jangan lanjutkan pembayaran, lalu buat pesanan baru dengan ID yang benar.<br>'
-                + '• <strong>Gagal dikirim:</strong> dana dikembalikan sesuai ' + csLink('kebijakan-refund.html') + ' (ke DOMPETME jika login, atau ditangani manual jika tamu).<br>'
+                + '• <strong>Gagal dikirim:</strong> dana dikembalikan sesuai ' + csLink('/kebijakan-refund') + ' (ke DOMPETME jika login, atau ditangani manual jika tamu).<br>'
                 + '• <strong>Sudah terkirim ke ID yang dimasukkan:</strong> produk digital tidak dapat ditarik kembali oleh penjual maupun penerbit layanan, termasuk jika ID-nya salah. Ini berlaku sama untuk kedua pihak.<br><br>'
                 + 'Agar adil dan transparan, kirim kode <code>TKM-...</code>. Saya cek catatan pengirimannya di sini, sehingga Anda dan penjual melihat data yang sama.',
             chips: [
@@ -1646,7 +1646,7 @@
                 + '• Login dengan Google bersifat <strong>opsional</strong>. Anda tetap bisa membeli tanpa login.<br>'
                 + '• Dengan login, Anda bisa melihat <strong>riwayat pesanan</strong>, riwayat refund, dan saldo <strong>DOMPETME</strong> di Profil Saya.<br>'
                 + '• Jika pesanan akun login <strong>dipastikan gagal dikirim</strong>, refund otomatis masuk ke DOMPETME.<br>'
-                + '• Data akun disimpan dengan perlindungan di sisi server. Penjelasan lengkap ada di ' + csLink('kebijakan-privasi.html') + '.<br><br>'
+                + '• Data akun disimpan dengan perlindungan di sisi server. Penjelasan lengkap ada di ' + csLink('/kebijakan-privasi') + '.<br><br>'
                 + 'TOKOME tidak pernah meminta kata sandi Google, PIN, atau OTP.',
             chips: [
                 { label: 'Refund & DOMPETME', choice: 'refund dan saldo dompetme' },
@@ -1905,10 +1905,10 @@
             return { html: CS_GREETING, chips: CS_HOME_CHIPS };
         }
         if (has('jam', 'buka', 'operasional', '24 jam')) {
-            return { html: 'Website TOKOME dan Asisten CS ini aktif 24 jam. ' + csAdminHoursNote() + ' Detail kontak ada di ' + csLink('kontak.html') + '.', chips: CS_DONE_CHIPS };
+            return { html: 'Website TOKOME dan Asisten CS ini aktif 24 jam. ' + csAdminHoursNote() + ' Detail kontak ada di ' + csLink('/kontak') + '.', chips: CS_DONE_CHIPS };
         }
         if (has('aman', 'terpercaya', 'resmi')) {
-            return { html: 'Pembayaran di TOKOME diproses melalui halaman pembayaran resmi yang aman. Jangan bagikan kata sandi, PIN, atau kode OTP kepada siapa pun. Status pesanan bisa dicek dengan kode <code>TKM-...</code> langsung di chat ini. Lihat juga ' + csLink('faq.html') + '.', chips: CS_DONE_CHIPS };
+            return { html: 'Pembayaran di TOKOME diproses melalui halaman pembayaran resmi yang aman. Jangan bagikan kata sandi, PIN, atau kode OTP kepada siapa pun. Status pesanan bisa dicek dengan kode <code>TKM-...</code> langsung di chat ini. Lihat juga ' + csLink('/faq') + '.', chips: CS_DONE_CHIPS };
         }
         if (prod) return csProductReply(prod);
 
@@ -2822,7 +2822,7 @@
         document.getElementById('footer-contact-us')?.addEventListener('click', openCSChat);
         document.getElementById('footer-track')?.addEventListener('click', openTrackModal);
 
-        // Tautan dari halaman informasi: index.html#cs membuka chat CS, index.html#cek-pesanan membuka Cek Pesanan.
+        // Tautan dari halaman informasi: /#cs membuka chat CS, /#cek-pesanan membuka Cek Pesanan.
         openFromHash();
         window.addEventListener('hashchange', openFromHash);
 
